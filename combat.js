@@ -32,7 +32,7 @@ const CAST=[
 Object.freeze(CAST);
 const person=(id,slot)=>({
  ...CAST[id],slot,hp:100,energy:0,x:slot?420:220,sign:slot?-1:1,
- y:0,vy:0,knock:0,action:null,guard:false,crouch:false,walk:0,stun:0,stunMax:0,combo:0,
+ y:0,vy:0,knock:0,action:null,guard:false,crouch:false,walk:0,stride:0,hitKind:null,stun:0,stunMax:0,combo:0,
  chain:0,glint:0,warning:null,guardTime:0,rest:0,think:0,retreat:0,duck:0,
  lastKind:'',repeated:0,patternTime:0,priorHit:'',parry:0,parryRest:0,riposte:0,
  freeze:0,burn:0
@@ -230,7 +230,7 @@ class Duel{
       d.knock=-d.sign*move.push*10;
       if(d.slot){d.rest=Math.max(d.rest,.15);if(special)d.retreat=0}
       d.chain=0;d.combo=0;f.combo++;f.chain=.91;f.priorHit=kind;
-      d.glint=.075;
+      d.glint=.075;d.hitKind=kind;
       if(special)d.vy=216;
       else if(kind==='uppercut')d.vy=249;
       this.charge(d,damage+4);
@@ -259,11 +259,12 @@ class Duel{
         d.warning.reply=true;
         f.stun=f.stunMax=f.repeated>=3?.34:.31;f.action=null;f.knock=-f.sign*70;d.knock=-d.sign*70;
       }
+      if(f.stun>0)f.hitKind='parry';
       this.charge(d,(perfect?28:14)+(d.id===9?12:0));
       this.charge(f,Math.round(move.gain/3));
       f.chain=0;f.combo=0;
     }
-    this.hold=block?.05:special?.14:kind==='kick'?.095:.067;
+    this.hold=perfect?.091:block?.05:special?.14:kind==='uppercut'?.108:kind==='kick'?.095:.067;
     this.last={f,d,kind,damage,block,perfect,counter,chainBonus,proc};
     this.emit('hit',this.last);
     if(d.hp===0)this.resolve(f.slot);
@@ -312,7 +313,11 @@ class Duel{
     if(this.time===0){this.resolve(a.hp===b.hp?-1:a.hp>b.hp?0:1);return}
     for(const f of this.units){f.walk=0;this.motion(f,dt)}
     this.player(a,keys,dt);this.brain(b,a,dt);
-    for(const f of this.units)f.x+=f.walk*dt*(f.freeze?.54:1);
+    for(const f of this.units){
+      const step=f.walk*dt*(f.freeze?.54:1);
+      f.x+=step;
+      f.stride+=step*f.sign/11;
+    }
     this.bounds();
     // Prefer the earlier active frame if both attacks become live in one step.
     const active=this.units.filter(f=>f.action&&!f.action.connected&&f.action.p>=.423&&f.action.p<.57);

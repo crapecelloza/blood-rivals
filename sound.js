@@ -1,7 +1,7 @@
 /* BLOOD RIVALS · Web Audio score and effects. No downloads or autoplay. */
 (() => {
   'use strict';
-  let ctx, bed, fx, noise, bass, pad, lead;
+  let ctx, bed, duck, fx, cinema, noise, bass, pad, lead;
   let mode = 'silence', enabled = true, paused = false, started = false;
   let tick = 0, next = 0, timer = null;
   const live = new Map(), recent = new Map();
@@ -17,8 +17,10 @@
     const soft = ctx.createWaveShaper();
     soft.curve = Float32Array.from({length:2049}, (_,i) => .93 * Math.tanh(1.48*(i/1024-1)));
     soft.connect(ctx.destination);
-    bed = ctx.createGain(); bed.gain.value = 0; bed.connect(soft);
+    duck = ctx.createGain(); duck.connect(soft);
+    bed = ctx.createGain(); bed.gain.value = 0; bed.connect(duck);
     fx = ctx.createGain(); fx.gain.value = .87; fx.connect(soft);
+    cinema = ctx.createGain(); cinema.connect(fx);
     noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const data = noise.getChannelData(0);
     for (let i=0; i<data.length; ++i) data[i] = Math.random()*2-1;
@@ -169,14 +171,27 @@
     disarm(); cut(bed,.10); mode=m; tick=0; arm();
   }
 
-  function play(name) {
+  // Keep the music's tempo while making room for the first 40–100 ms of a hit.
+  function accent(t,level,duration) {
+    if (mode!=='fight') return;
+    const g=duck.gain;
+    g.cancelScheduledValues(t);
+    g.setTargetAtTime(level,t,.003);
+    g.setTargetAtTime(1,t+duration,.052);
+  }
+  function stopFilm() {
+    cut(cinema,.012);
+    for (const key of ['xray','crack','splinter']) recent.delete(key);
+  }
+  function play(name, detail) {
     if (!active() || live.size>110) return;
     const t=ctx.currentTime+.004;
     if (t-(recent.get(name)??-1) < (name==='warn' ? .26 : .055)) return;
     recent.set(name,t);
-    const ping = (delay,f,d,v,wave='sine',ratio=1,attack=.002,hold=.06) =>
-      tone(fx,t+delay,wave,f,f*ratio,d,v,attack,hold);
-    const air = (delay,d,v,from,to,q=.68,a=.002) => hiss(fx,t+delay,d,v,from,to,q,a);
+    const bus = name==='xray'||name==='crack'||name==='splinter' ? cinema : fx;
+    const ping = (delay,f,d,v,wave='sine',ratio=1,attack=.002,hold=.06,pan=0) =>
+      tone(bus,t+delay,wave,f,f*ratio,d,v,attack,hold,pan);
+    const air = (delay,d,v,from,to,q=.68,a=.002,pan=0) => hiss(bus,t+delay,d,v,from,to,q,a,pan);
     const chime = (delay,f,vol,d) => {
       [1,2.01,2.83,4.17,5.43].forEach((m,i) =>
         ping(delay,f*m,d/(1+i*.36),vol*[1,.41,.27,.11,.08][i]));
@@ -194,9 +209,16 @@
       }
       air(delay+.006,len,.19,1660,630,1.2,.018);
     };
-    const wet = (delay,scale) => {
+    // The lower tone carries the mass, the short pitched knock survives phone speakers.
+    const thud = (freq,len,power) => {
+      const f=freq*rand(.94,1.06);
+      ping(.003,f,len,.47*power,'sine',.315,.001,.085);
+      ping(0,2.24*f,.44*len,.235*power,'triangle',.47,.001,.05);
+      air(.007,len*.68,.40*power,6.1*f,1.4*f,.63,.002);
+    };
+    const wet = (delay,scale,count=6) => {
       air(delay,.154,.37*scale,3200,470,1.35);
-      for (let i=0;i<6;i++) {
+      for (let i=0;i<count;i++) {
         const a=delay+i*rand(.021,.036);
         ping(a,rand(240,680),.051,scale*rand(.044,.094),'triangle',rand(1.15,1.85));
         air(a,.045,.16*scale,rand(720,2550),470,2);
@@ -217,28 +239,38 @@
         });
         air(0,.41,.26,430,3440,.79,.112); break;
       case 'xray':
-        // 0.87 seconds from the shutter to the separate fracture event.
-        ping(0,227,.305,.44,bass,.231,.006,.12);
-        air(0,.31,.43,7100,470,1.02);
-        for (const q of [0,.151,.407,.553]) {
-          ping(q,109,.172,.31,'sine',.44,.008,.21);
-          ping(q,204,.099,.098,'triangle',.49,.008,.17);
+        // The shutter follows the hit. Leave a breath before the .38 fracture frame.
+        air(.035,.073,.38,7400,2100,1.4,.001);
+        ping(.062,1690,.057,.12,'triangle',.37,.001);
+        for (const q of [.106,.224,.492,.584]) {
+          const pulse=q===.106||q===.492?1:.64;
+          ping(q,131,.152,.35*pulse,'sine',.43,.006,.24);
+          ping(q,268,.095,.135*pulse,'triangle',.43,.006,.14);
         }
-        ping(.135,257,.745,.089,'sine',3.3,.19,.91);
-        ping(.176,260,.697,.065,'sine',3.28,.19,.91);
-        air(.181,.696,.32,210,4100,1.3,.198); break;
+        ping(.094,238,.725,.087,pad,3.54,.18,.84,-.16);
+        ping(.124,242,.688,.073,'sine',3.56,.18,.82,.16);
+        air(.226,.59,.28,295,4300,1.24,.15); break;
       case 'crack':
-        // Short transients, then alternating brittle and resonant tails.
-        ping(0,177,.79,.56,bass,.2,.002,.22);
-        ping(.024,326,.42,.201,'triangle',.25);
-        [0,.012,.035,.077,.124,.197].forEach((dt,i)=>{
-          const a=1/(1+i*.36);
-          hiss(fx,t+dt,.056+i*.011,.92*a,rand(4100,6800),rand(710,1380),.67,.001,i%2?.28:-.24);
-          ping(dt,rand(670,1270),.046,.28*a,'triangle',.28,.001,.04);
+      case 'splinter': {
+        // Both breaks follow the animation clock. Never queue the second on a timer.
+        const second=name==='splinter', k=second?.58:1;
+        const pitch=[1,1.34,1.15,.88,1,.76,1.12,1.38,.96,1.1,1.24,.9][detail]||1;
+        const f=pitch*(second?1.32:1);
+        if (!second) {
+          ping(.012,144,.57,.39,bass,.31,.004,.15);
+          air(.064,.41,.26,2100,240,.68,.007);
+        } else {
+          ping(.04,117,.61,.27,'sine',.39,.012,.19);
+          ping(.008,1160*pitch,.68,.062,'sine',.79,.019,.14);
+        }
+        ping(.003,295*f,.167,.3*k,'triangle',.39);
+        (second?[0,.019,.055,.13,.208]:[0,.011,.036,.087]).forEach((dt,i)=>{
+          const a=k/(1+i*.39),pan=(i%2?.31:-.29)*(second?-1:1);
+          air(dt,.045+i*.009,.7*a,rand(4200,6150)*f,rand(740,1200)*f,.68,.001,pan);
+          ping(dt,rand(770,1070)*f,.038,.236*a,'triangle',.28,.001,.04,-pan);
         });
-        air(.09,.55,.31,2800,225,.82,.009);
-        ping(.07,1530,.87,.054,'sine',.892,.018,.12);
-        ping(.111,1537,.78,.045,'sine',.889,.02,.1); break;
+        break;
+      }
       case 'select':
         ping(0,784,.067,.16,'triangle',1.22); air(0,.034,.14,3900,1500); break;
       case 'confirm':
@@ -256,24 +288,73 @@
         air(0,.042,.38,7510,1850); chime(0,742,.29,1.12); chime(.078,747,.13,.87); break;
       case 'jump':
         air(0,.19,.34,460,2100,1.26,.033); ping(0,119,.14,.14,'triangle',2,.016); break;
+      case 'windup':
+        // Rising energy before a special, including misses and blocks.
+        ping(0,73,.331,.24,bass,2.4,.039,.48);
+        ping(.062,235,.264,.14,lead,2.6,.062,.61);
+        air(.044,.276,.29,440,3400,1.12,.063); break;
       case 'whoosh':
-        air(0,.207,.54,rand(620,880),3100,1.4,.046);
-        air(.038,.15,.25,1550,270,.79,.023); break;
+        // Swing starts at .24 of the move, contact at .423. Peak just before contact.
+        if (detail==='lowkick') {
+          air(0,.195,.44,1680,360,1.41,.039);
+          air(.042,.097,.23,3850,980,.83,.016);
+        } else if (detail==='uppercut') {
+          air(0,.183,.49,340,3550,1.26,.041);
+          ping(.012,106,.132,.095,'triangle',2.93,.03,.44);
+        } else {
+          const d=detail==='special'?.237:detail==='kick'?.19:.115;
+          air(0,d,.426,rand(570,810),2850,1.3,d*.23);
+          air(d*.29,d*.59,.28,1650,285,.78,d*.15);
+        }
+        break;
       case 'punch':
-        crush(0,.93); grunt(.024,.185,rand(126,182)); break;
+        accent(t,.66,.041);
+        thud(207,.154,.93);
+        air(0,.047,.59,rand(4100,5700),840,.53,.001);
+        ping(.011,671,.034,.131,'triangle',.39,.001); break;
       case 'kick':
-        crush(0,1.02); ping(.016,112,.315,.43,'sine',.34);
-        air(.029,.21,.32,2100,440); grunt(.046,.27,rand(106,145)); break;
+        accent(t,.51,.076);
+        thud(171,.245,1.04);
+        air(0,.072,.59,3600,520,.49,.001);
+        ping(.033,217,.181,.164,pad,.42,.004);
+        air(.041,.125,.25,1510,345,.8,.009); break;
+      case 'uppercut':
+        accent(t,.45,.089);
+        thud(195,.226,1.03);
+        air(0,.055,.56,5100,1470,.66,.001);
+        ping(.019,996,.056,.235,'triangle',.31,.001);
+        air(.025,.17,.3,580,3580,1.64,.018);
+        ping(.045,305,.182,.093,pad,1.86,.014,.14); break;
+      case 'lowkick':
+        accent(t,.62,.055);
+        thud(179,.171,.98);
+        air(0,.067,.5,2820,640,.67,.001);
+        ping(.024,472,.049,.203,'triangle',.47,.001);
+        air(.045,.191,.287,1930,360,1.26,.017); break;
       case 'guard':
-        chime(0,448,.20,.33); ping(0,218,.11,.38,'triangle',.51);
-        air(0,.11,.5,6800,1440,1.5); break;
+        accent(t,.74,.044);
+        ping(0,194,.119,.331,'triangle',.54);
+        air(0,.09,.43,4160,1100,.95,.001);
+        ping(.003,395,.189,.132,pad,.91);
+        ping(.007,1006,.13,.073,'sine',.95); break;
+      case 'parry':
+        accent(t,.31,.102);
+        ping(0,269,.129,.312,'triangle',.51);
+        air(0,.067,.444,7590,2230,.66,.001);
+        chime(.006,739.99,.179,.416);
+        ping(.054,1108.73,.46,.165,'sine',1.004);
+        ping(.056,2221,.31,.069,'sine',.995);
+        air(.035,.18,.18,1120,5710,1.59,.04); break;
       case 'blood':
-        wet(0,.83); break;
+        wet(.027,.62,3); break;
       case 'special':
-        air(0,.41,.58,5200,345,.47,.02);
-        ping(0,169,.48,.37,bass,.231); ping(0,760,.225,.21,lead,.15);
-        for (let i=0;i<5;i++) air(.04*i,.059,.42,5200-i*720,780,1.66);
-        crush(.084,.72); grunt(.09,.32,151); break;
+        accent(t,.34,.098);
+        thud(189,.267,1.04);
+        air(0,.101,.636,5840,590,.52,.001);
+        ping(.014,686,.143,.208,lead,.18);
+        ping(.043,114,.299,.275,bass,.38,.004);
+        air(.071,.174,.26,2760,392,.88,.008,-.36);
+        air(.113,.195,.18,2370,285,.89,.009,.36); break;
       case 'finish':
         crush(0,1.11); air(0,.73,.32,3800,240);
         ping(0,122,.94,.52,bass,.29); grunt(.034,.49,156);
@@ -311,9 +392,9 @@
     win:[.98,.93,1.66,.71,.99,.42],
     special:[.482,.85,1.77,1.03,1,.49]
   };
-  function character(id,kind='select') {
+  function character(id,kind='select',inFilm=false) {
     if (!active() || live.size>99 || !Number.isInteger(id) || !masks[id] || !Object.prototype.hasOwnProperty.call(calls,kind)) return;
-    const t=ctx.currentTime+.006;
+    const t=ctx.currentTime+.006, bus=inFilm?cinema:fx;
     const gate='v'+id+kind;
     if(t-(recent.get(gate)??-1)<(kind==='hurt'?.105:.185))return;
     recent.set(gate,t);
@@ -337,13 +418,13 @@
       for(let j=1;j<steps;j++)o.frequency.linearRampToValueAtTime(hzCurve[j]*ratio,t+d*j/(steps-1));
       const q=id===2?7.4:soft?5.4:3.1+i*.82;
       const end=frequency*(kind==='special'?1.29:kind==='win'?1.06:.71);
-      voice(fx,o,t,d,[.57,.38,.28][i]*level*(soft?.67:1),d*.055,.23+crest*.48,
+      voice(bus,o,t,d,[.57,.38,.28][i]*level*(soft?.67:1),d*.055,.23+crest*.48,
         ['bandpass',frequency,end,q],i*.051*pol);
     });
-    hiss(fx,t,d*.95,air*level,c,a*1.27,1.23,.013,pol*.08);
-    tone(fx,t,'triangle',f*first,f*last,d,.125*level,.019,.23);
+    hiss(bus,t,d*.95,air*level,c,a*1.27,1.23,.013,pol*.08);
+    tone(bus,t,'triangle',f*first,f*last,d,.125*level,.019,.23);
     const shade=(dt,frequency,ratio,vol,len,wave='sine',pan=0)=>
-      tone(fx,t+dt,wave,frequency,frequency*ratio,d*len,level*vol,.006,.28,pan);
+      tone(bus,t+dt,wave,frequency,frequency*ratio,d*len,level*vol,.006,.28,pan);
     switch(id){
       case 0:
         shade(.027,349,.91,.103,1.04);shade(.051,685,.91,.054,.78);break;
@@ -352,11 +433,11 @@
       case 2:
         for(let i=0;i<4;i++)shade(i*d*.164,i%2?862:579,1.09,.085,.139,'square',i%2?.31:-.31);break;
       case 3:
-        hiss(fx,t+.042,.141,.32,657,234,.54);shade(d*.41,149,.44,.151,.64,bass);break;
+        hiss(bus,t+.042,.141,.32,657,234,.54);shade(d*.41,149,.44,.151,.64,bass);break;
       case 4:
-        shade(0,1710,.63,.055,.83);hiss(fx,t+d*.28,d*.81,.38,2681,671,1.85,.022,.28);break;
+        shade(0,1710,.63,.055,.83);hiss(bus,t+d*.28,d*.81,.38,2681,671,1.85,.022,.28);break;
       case 5:
-        for(let i=0;i<4;i++)hiss(fx,t+i*d*.176,.124,.215,rand(1020,4710),361,.69,.005,rand(-.4,.4));
+        for(let i=0;i<4;i++)hiss(bus,t+i*d*.176,.124,.215,rand(1020,4710),361,.69,.005,rand(-.4,.4));
         break;
       case 6:
         [918,1375,1839].forEach((a,i)=>shade(i*.037,a,.984,.067/(i+1),1.2,'sine',i?.36:-.36));break;
@@ -393,6 +474,6 @@
     start() { started=true; sync(); },
     setEnabled(on) { if (enabled!==!!on) { enabled=!!on; sync(true); } },
     suspend(on) { if (paused!==!!on) { paused=!!on; sync(true); } },
-    music, play, voice:character
+    music, play, stopFilm, voice:character
   };
 })();

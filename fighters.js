@@ -941,7 +941,70 @@ const clamp=u=>min(1,max(0,u));
 function ease(x){x=clamp(x);return x*x*(3-2*x)}
 const mix=(a,b,u)=>a+(b-a)*u;
 const tween=(a,b,u)=>[mix(a[0],b[0],u),mix(a[1],b[1],u)];
-function drawFighter(ctx,id,x,y,facing=1,pose='idle',t=0,clock=0,hp=100){
+const limit=(n,lo,hi)=>min(hi,max(lo,n));
+// Local coordinates are relative to the attacker's feet, always facing right.
+// The signed world coordinates let the arena emit particles from the same point.
+const zones={
+ punch:   {reach:88, height:117, min:72, max:138, inset:13},
+ kick:    {reach:109,height:93,  min:59, max:121, inset:19},
+ uppercut:{reach:86, height:115, min:80, max:157, inset:12},
+ lowkick: {reach:93, height:25,  min:19, max:39,  inset:28},
+ special: {reach:106,height:90,  min:56, max:145, inset:19}
+};
+// Height and approach of the signature strike for each of the twelve X-rays.
+const signature=[91,119,104,82,86,65,103,116,94,105,110,83];
+function fighterContact(f,d,kind){
+ const zone=zones[kind],other=variants[d.id]||variants[0];
+ const foot=kind==='lowkick',guard=d.guard&&!foot;
+ const lift=(d.y||0)-(f.y||0),height=kind==='special'?signature[f.id]:zone.height;
+ const target=guard?96:foot?height:height-other.stand+(other.height-1)*44;
+ const reach=limit((d.x-f.x)*f.sign-(guard?31:zone.inset),foot?38:40,zone.reach);
+ const dy=-limit(target+lift,zone.min,zone.max);
+ return {x:f.x+f.sign*reach,y:dy-(f.y||0),reach,dy};
+}
+// Same trajectory for limbs and for the optional speed trail. The strike is
+// already extended when the simulation opens the hit window at 42.3 percent.
+function strikePoint(id,pose,t,contact){
+ const zone=zones[pose];
+ const x=contact?.reach??zone.reach,y=contact?.dy??-(pose==='special'?signature[id]:zone.height);
+ const u=ease((t-.2)/.223),arc=4*u*(1-u),drive=ease((t-.46)/.145);
+ switch(pose){
+  case 'punch':return [mix(27,x,u)+4*drive,mix(-91,y,u)-4*arc+drive];
+  case 'kick':return [mix(26,x,u)+5*arc+4*drive,mix(-59,y,u)-15*arc+5*drive];
+  case 'lowkick':return [mix(30,x,u)+7*drive,mix(-19,y,u)-5*arc+3*drive];
+  case 'uppercut':return [mix(9,x,u)+12*arc+2*drive,mix(-43,y,u)+7*arc-20*drive];
+  case 'special':{
+   const descending=signature[id]<=95,fast=variants[id].fast;
+   return [mix(fast?-4:-12,x,u)+6*drive,mix(descending?-122:-64,y,u)+(descending?-17:13)*arc+(descending?6:-9)*drive];
+  }
+ }
+}
+// Two segments fold around the line to the end effector. Keep a little flex
+// even at full extension so knees/elbows never invert during the follow-through.
+function joint(a,b,len,side){
+ const x=b[0]-a[0],y=b[1]-a[1],d=hypot(x,y);
+ // On close hits the wrist can cross the shoulder in projection. Bias the
+ // bend plane forward rather than letting it flip when that happens.
+ const forward=max(x,26),raise=y*.78;
+ const arc=side*Math.sqrt(max(20,len*len-d*d*.25))/hypot(forward,raise);
+ return [a[0]+x*.5-raise*arc,a[1]+y*.5+forward*arc];
+}
+// Restore the body palette over the short hit stop. Only the sprite's own
+// pixels are lit; transparent areas remain transparent and outlines stay dark.
+function highlight(amount){
+ const a=round(158*clamp(amount/.075)),b=256-a;
+ for(let row=top;row<bottom;row++){
+  const end=row*W+right;
+  for(let i=row*W+left;i<end;i++){
+   const c=data[i];
+   if(!c||c===(ink>>>0))continue;
+   const rb=(((c&0xff00ff)*b+0xca00ff*a)>>>8)&0xff00ff;
+   const g=(((c&0xff00)*b+0xe000*a)>>>8)&0xff00;
+   data[i]=0xff000000|rb|g;
+  }
+ }
+}
+function drawFighter(ctx,id,x,y,facing=1,pose='idle',t=0,clock=0,hp=100,info={}){
  if(!buf){
   buf=typeof OffscreenCanvas!=='undefined'?new OffscreenCanvas(W,H):document.createElement('canvas');
   buf.width=W;buf.height=H;pen=buf.getContext('2d',{willReadFrequently:true});im=pen.createImageData(W,H);data=new Uint32Array(im.data.buffer)
@@ -949,15 +1012,20 @@ function drawFighter(ctx,id,x,y,facing=1,pose='idle',t=0,clock=0,hp=100){
  data.fill(0);left=W;top=H;bottom=right=0;
  V=variants[id]||variants[0];unit=id;time=clock;
  const v=V.fast,cycle=clock*V.pace+(v?1:0),breath=sin(cycle),wind=sin(clock*6)*2+sin(clock*11),chest=cos(cycle);
- const walking=pose==='walk',down=pose==='down'||pose==='headless',step=walking?sin(clock*10):0,stride=walking?cos(clock*10):0;
- let dx=0,dy=V.stand+breath*1.35+abs(step)*2.5;
+ const walking=pose==='walk',down=pose==='down'||pose==='headless';
+ const gait=info.stride??(info.walk<0?-1:1)*clock*10;
+ const step=walking?sin(gait):0,stride=walking?cos(gait):0;
+ let dx=0,dy=V.stand+breath*1.35+abs(step)*3.25;
  let lean=V.lean+chest*.021,tilt=0,rot=0;
  let nk=[-27+step*9,-34+dy*.6-max(0,stride)*9],fk=[34-step*9,-35+dy*.5+min(0,stride)*10];
  let na=[-38+step*16,-11-max(0,stride)*11],fa=[37-step*16,-11+min(0,stride)*11],angA=0,angB=0;
  let ne=[-24+chest*2,-75+dy],ng=[3+chest*2,-87+dy+breath*1.5],nr=.35;
  let fe=[34,-79+dy],fg=[48+chest*2,-104+dy+chest*2],fr=.18,twist=0,palm=false,farFront=false;
- const hit=ease((t-.17)/.245)*(1-ease((t-.53)/.44));
- const pre=sin(PI*clamp(t/.34));
+ const pre=ease(t/.18)*(1-ease((t-.2)/.17));
+ const drive=ease((t-.19)/.233),recover=1-ease((t-.58)/.42);
+ const hit=drive*recover,ready=ease(t/.2)*recover;
+ const point=zones[pose]?strikePoint(id,pose,t,info.contact):null;
+ let kickIK=0,armIK=0;
  // Distinct fighting stances. Hands face the opponent while feet remain planted.
  switch(id){
   case 0:ne=[-27,-72+dy];ng=[1,-85+dy];fg=[53,-103+dy];break;
@@ -974,8 +1042,17 @@ function drawFighter(ctx,id,x,y,facing=1,pose='idle',t=0,clock=0,hp=100){
   case 11:ne=[-23,-74+dy];ng=[1,-84+dy+chest*3];fe=[39,-78+dy];fg=[64,-103+dy];fr=.68;nr=.73;break;
  }
  if(walking){
-   ng[0]+=step*8;ng[1]+=stride*3;fg[0]-=step*6;fg[1]-=stride*2;
-   lean+=step*.05;tilt-=step*.04;
+   // Each foot dwells on the ground during the opposite half-cycle. Running
+   // the phase backwards produces a proper backstep without swapping stances.
+   const shuffle=step*(.88+.12*step*step),rear=max(0,stride),lead=max(0,-stride);
+   na=[-38+shuffle*17,-11-rear*14];fa=[37-shuffle*17,-11-lead*14];
+   nk=[-24+step*11+rear*8,-32+dy*.6-rear*11];
+   fk=[34-step*11+lead*6,-35+dy*.5-lead*10];
+   angA=rear*(.23-.45*step);angB=lead*(.18+.45*step);
+   dx=step*3;twist=4*step;
+   ne[0]-=step*6;fe[0]+=step*5;ng[0]-=step*9;ng[1]+=stride*3;
+   fg[0]+=step*7;fg[1]-=stride*3;
+   lean+=step*.045+(info.walk<0?-.065:.055);tilt-=step*.056;
  }
   if(pose==='intro'){
    const arrive=ease((t-.05)/.7),g=1-arrive,rise=sin(arrive*PI);
@@ -988,52 +1065,112 @@ function drawFighter(ctx,id,x,y,facing=1,pose='idle',t=0,clock=0,hp=100){
    }else if(id%2===0){fg=tween(fg,[72,-104],rise);fr+=rise*.5;ng=tween(ng,[5,-98],rise)}
    else {ne=tween(ne,[-46,-100],rise);ng=tween(ng,[-47,-130],rise);nr-=rise*2.2}
  }else if(pose==='crouch'||pose==='lowkick'||pose==='uppercut'){
-   const low=pose==='lowkick'?hit:0,up=pose==='uppercut'?hit:0;
-   dy=35+breath+low*7-up*43;dx=low*8+up*19;
-   lean=.42-low*.71-up*.35;tilt=-.13-up*.2;
-   nk=tween(nk,[-5,-12],1-up);na=tween(na,[-37,-11],1-up);
-   fk=tween(fk,[38,-39],1-up);fa=tween(fa,[44,-11],1-up);
-   fk=tween(fk,[44,-23],low);fa=tween(fa,[83,-15],low);angB=low*-.35;
+   dy=35+breath;lean=.42;tilt=-.13;
+   nk=[-5,-12];na=[-37,-11];fk=[38,-39];fa=[44,-11];
    ne=[-10,-38];ng=[14,-51];fe=[50,-43];fg=[61,-61];nr=.4;fr=.7;
-   ne=tween(ne,[-38,-15],low);ng=tween(ng,[-56,-9],low);nr-=low*2.2;
-   fe=tween(fe,[15,-44],low);fg=tween(fg,[33,-54],low);
-   ne=tween(ne,[39,-100],up);ng=tween(ng,[76,-127],up);nr-=up*.31;
-   fe=tween(fe,[26,-82],up);fg=tween(fg,[38,-98],up);
-   farFront=low>.1;
- }else
- if(pose==='punch'){
-   dx=hit*8-pre*5;dy+=pre*4-hit;lean+=hit*.21-pre*.18;twist=hit*13;
-   fe=tween(fe,[41,-102],hit);fg=tween(fg,[77,-104],hit);fr+=hit*1.24;
-   ne=tween(ne,[-22,-73],hit);ng=tween(ng,[5,-95],hit);nr-=hit*.2;
-   nk[0]+=hit*9;fk[0]+=hit*5;
+   if(pose==='lowkick'){
+     // Palm on the floor, sweep with the whole hip rather than just the ankle.
+     dy+=pre*4+hit*7;dx=-8*pre+hit*11;lean-=.8*hit+.12*pre;tilt+=.22*hit;
+     angB=-.33*ready;
+     fa=tween(fa,[point[0]-17*V.shoe,point[1]-1],ready);
+     nk=tween(nk,[0,-10],hit);na[0]+=hit*9;fk=tween(fk,[32,-29],pre);
+     ne=tween(ne,[-42,-33],ready);ng=tween(ng,[-55,-9],ready);nr-=ready*2.1;
+     fe=tween(fe,[7,-38],hit);fg=tween(fg,[20,-65],hit);
+     kickIK=hit;farFront=hit>.08;
+   }else if(pose==='uppercut'){
+     // Straighten the rear leg first. The shoulder and fist follow through
+     // above the opponent's jaw while the guard stays near the cheek.
+     const rise=ease((t-.16)/.27)*recover,follow=ease((t-.46)/.14)*recover;
+     dy+=5*pre-38*rise-4*follow;dx=15*rise-7*pre;
+     lean-=.18*pre+.27*rise+.1*follow;tilt-=.36*rise;twist=-17*rise;
+     nk=tween(nk,[-9,-39],rise);na=tween(na,[-22,-14],rise);angA=.28*rise;
+     fk=tween(fk,[42,-39],rise);fa[0]+=rise*5;
+     ng=tween(ng,[point[0]-3,point[1]+(v?12:7)*V.arm],ready);
+     ne=tween(ne,[-13,-28],pre);nr=mix(nr,.14,ready);
+     fe=tween(fe,[32,-81],rise);fg=tween(fg,[44,-103],rise);armIK=hit;
+   }
+ }else if(pose==='punch'){
+   const extension=clamp((point[0]-46)/40),reach=hit*extension;
+   dx=4*hit+7*reach-pre*7;dy+=pre*6-hit*2;
+   lean+=reach*.18-pre*.16;tilt-=.14*reach;twist=7*reach-5*pre;
+   fg=tween(fg,[point[0]-(v?12:7)*V.arm,point[1]+1],ready);
+   fe=tween(fe,[10,-67],pre);fr=mix(fr,1.35,ready);armIK=hit;
+   ne=tween(ne,[-11,-83],hit);ng=tween(ng,[11,-107],hit);nr=mix(nr,.12,hit);
+   nk[0]+=hit*10;fk[0]+=hit*7;fk[1]+=pre*6;
+   na[0]+=hit*8;na[1]-=hit*3;angA=.26*hit;
  }else if(pose==='kick'){
-   const raise=ease(t/.3)*(1-ease((t-.62)/.37)),tuck=raise-hit;
-   dx=hit*11-tuck*3;dy+=pre*5-hit*5;lean-=hit*.60+tuck*.18;
-   fk=tween(fk,[31,-76],raise);fa=tween(fa,[18,-42],raise);
-   fk=tween(fk,[54,-83],hit);fa=tween(fa,[93,-96],hit);angB=-.92*raise+.67*hit;
-   nk=tween(nk,[-11,-36],raise);na=tween(na,[-21,-11],raise);
-   ne=tween(ne,[-57,-73],raise);ng=tween(ng,[-30,-63],raise);
-   fe=tween(fe,[14,-80],raise);fg=tween(fg,[34,-100],raise);
-   nr+=raise*.7;tilt=.30*hit;farFront=true;
+   const chamber=ease(t/.2)*(1-ease((t-.77)/.22));
+   const reach=clamp((point[0]-49)/66);
+   dx=hit*(8+10*reach)-pre*6;dy+=pre*5-hit*7;
+   lean-=hit*(.53+.25*reach)+pre*.19;tilt=.29*hit;twist=-6*hit;
+   fk=tween(fk,[26,-86],chamber);fa=tween(fa,[17,-49],chamber);
+   angB=mix(-.83,-.4,drive)*chamber;
+   const foot=[point[0]-17*V.shoe,point[1]+1];
+   fa=tween(fa,foot,ready);kickIK=hit;
+   nk=tween(nk,[-7,-41],chamber);na=tween(na,[-12,-11],chamber);
+   ne=tween(ne,[-59,-88],chamber);ng=tween(ng,[-34,-68],chamber);
+   fe=tween(fe,[9,-80],chamber);fg=tween(fg,[21,-110],chamber);
+   nr+=chamber*.75;farFront=chamber>.1;
  }else if(pose==='special'){
-   dx=hit*25-pre*10;dy+=pre*14-hit*2;lean+=hit*(v?.18:.30)-pre*.23;twist=-hit*13;
-   ne=tween(ne,[-27,-60],pre);ng=tween(ng,[-1,-65],pre);
-   const end=[[94,-119],[99,-96],[98,-107],[91,-123],[99,-111],[94,-118],[98,-109],[101,-93],[103,-101],[96,-95],[95,-117],[100,-110]][id]||[95,-105];
-   ne=tween(ne,[end[0]-27,end[1]+(v?10:21)],hit);ng=tween(ng,end,hit);
-   nr=mix(nr,v?.05:.29,hit);palm=v&&hit>.6;
-   fe=tween(fe,[-1,-70],hit);fg=tween(fg,[25,-78],hit);
-   nk[0]+=hit*23;fk[0]+=hit*10;fa[0]+=hit*16;na[0]+=hit*12;
+   const descending=signature[id]<=95,extension=clamp((point[0]-48)/56);
+   const thrust=hit*(.43+.57*extension);
+   dx=thrust*24-pre*12;dy+=pre*(descending?3:14)+hit*(descending?6:-4);
+   lean+=thrust*(descending?.36:.2)-pre*.23;tilt-=.13*thrust;twist=-thrust*17;
+   ne=tween(ne,[-40,descending?-96:-53],pre);
+   ng=tween(ng,[point[0]-(v?13:7)*V.arm,point[1]],ready);
+   nr=mix(nr,descending?1.64:1.04,ready);palm=v&&ready>.45;armIK=hit;
+   fe=tween(fe,[3,-72],hit);fg=tween(fg,[23,-87],hit);
+   nk[0]+=thrust*23;fk[0]+=thrust*14;fa[0]+=thrust*16;na[0]+=thrust*17;
+   fa[1]-=pre*13;angB=-.39*pre;na[1]-=thrust*5;angA=.41*thrust;
  }else if(pose==='block'){
    dy+=9;lean=.11;tilt=.25;ne=[3,-79+dy*.5];ng=[22,-108+dy*.5];nr=.3;
    fe=[34,-79+dy*.5];fg=[36,-110+dy*.5];fr=-.1;fk[0]+=6;nk[0]-=5;
  }else if(pose==='jump'){
-   lean=.2;nk=[-11,-52];na=[-38,-34];fk=[36,-76];fa=[27,-43];angA=.8;angB=.67;
-   ne=[-37,-83];ng=[-19,-101];fe=[43,-103];fg=[42,-130];
+   const air=limit((info.vy||0)/403,-1,1),tuck=1-air*air;
+   lean=.18+air*.14;tilt=-.18*air;
+   nk=[-11,-39-15*tuck];na=[-38,-16-20*tuck];fk=[36,-43-33*tuck];fa=[27+air*13,-18-25*tuck];
+   angA=.47+.37*tuck;angB=.54*tuck+.3*air;
+   ne=[-37,-85+air*18];ng=[-19,-105+air*24];fe=[43,-97-air*14];fg=[42,-123-air*12];
  }else if(pose==='hurt'){
-   const recoil=1-ease((t-.24)/.76);
-   lean-=recoil*.57;tilt=-recoil*.57;dx-=7*recoil;dy+=5*recoil;
-   ne=tween(ne,[-59,-79],recoil);ng=tween(ng,[-41,-59],recoil);nr+=recoil*1.4;
-   fe=tween(fe,[21,-82],recoil);fg=tween(fg,[38,-62],recoil);fr+=recoil*2;
+   // The blow lands first. The heavier limbs then lag behind and settle as
+   // stun ends. The simulation owns airborne displacement and pushback.
+   const recoil=(.17+.83*ease(t/.22))*(1-ease((t-.24)/.76));
+   const drag=ease(t/.35)*(1-ease((t-.45)/.55));
+   const snap=(.54+.46*ease(t/.1))*(1-ease((t-.11)/.66));
+   switch(info.hitKind){
+    case 'uppercut':
+     lean=mix(lean,-.44,recoil);tilt=-.9*snap;dx-=5*recoil;dy-=6*recoil;
+     ne=tween(ne,[-58,-76],recoil);ng=tween(ng,[-50,-52],recoil);nr+=2.4*recoil;
+     fe=tween(fe,[22,-78],recoil);fg=tween(fg,[29,-51],recoil);fr+=2.7*recoil;
+     nk=tween(nk,[-7,-39],drag);na=tween(na,[-14,-10],drag);angA=.54*drag;
+     fk=tween(fk,[19,-38],drag);fa=tween(fa,[16,-8],drag);angB=.76*drag;break;
+    case 'lowkick':
+     lean+=.33*recoil;tilt-=.27*drag;dx-=14*recoil;dy+=20*recoil;
+     fk=tween(fk,[6,-49],recoil);fa=tween(fa,[-11,-27],recoil);angB=.9*recoil;
+     nk=tween(nk,[-2,-16],recoil);na[0]-=5*recoil;
+     fe=tween(fe,[32,-67],recoil);fg=tween(fg,[51,-51],recoil);fr+=1.65*recoil;
+     ne=tween(ne,[-47,-83],drag);ng=tween(ng,[-47,-109],drag);break;
+    case 'kick':
+     lean=mix(lean,.83,recoil);tilt=.41*snap;dx-=17*recoil;dy+=13*recoil;
+     nk=tween(nk,[-28,-24],recoil);fk=tween(fk,[20,-43],recoil);
+     ne=tween(ne,[-13,-64],recoil);ng=tween(ng,[14,-67],recoil);nr+=1.1*recoil;
+     fe=tween(fe,[36,-54],recoil);fg=tween(fg,[21,-67],recoil);fr-=.87*recoil;break;
+    case 'special':
+     lean=mix(lean,-.69,recoil);tilt=-.53*snap;dx-=11*recoil;dy+=4*drag;
+     ne=tween(ne,[-75,-77],recoil);ng=tween(ng,[-95,-96],recoil);nr-=.8*recoil;
+     fe=tween(fe,[17,-79],recoil);fg=tween(fg,[35,-55],recoil);fr+=1.85*recoil;
+     fk=tween(fk,[23,-57],drag);fa=tween(fa,[4,-29],drag);angB=.87*drag;
+     nk=tween(nk,[-7,-42],drag);na=tween(na,[-21,-13],drag);angA=.39*drag;break;
+    case 'parry':
+     lean-=.29*recoil;tilt=.21*drag;dx-=6*recoil;dy+=7*recoil;
+     fe=tween(fe,[33,-97],recoil);fg=tween(fg,[17,-130],recoil);fr-=.87*recoil;
+     ne=tween(ne,[-9,-71],recoil);ng=tween(ng,[20,-91],recoil);break;
+    default:
+     lean-=.42*recoil;tilt=-.65*snap;dx-=6*recoil;dy+=5*drag;twist=9*recoil;
+     ne=tween(ne,[-51,-75],recoil);ng=tween(ng,[-25,-68],recoil);nr+=1.1*recoil;
+     fe=tween(fe,[28,-86],recoil);fg=tween(fg,[43,-70],drag);fr+=1.7*drag;
+     nk[0]-=8*recoil;fk[0]-=9*recoil;
+   }
  }else if(pose==='win'){
    const win=ease(t/.5);lean-=.14*win;tilt=-.32*win;dy-=win*4;
    ne=tween(ne,[-38,-128],win);ng=tween(ng,[-42,-161],win);
@@ -1054,6 +1191,15 @@ function drawFighter(ctx,id,x,y,facing=1,pose='idle',t=0,clock=0,hp=100){
  const prone=down?ease(t/.82):0;
  const ns=map(bodyM,-17-twist+10*prone,-43),fs=map(bodyM,16+twist*.33,-44);
  const hc=map(bodyM,8-11*prone,-64),headM=frame(...hc,lean*.40+tilt);
+ if(kickIK)fk=tween(fk,joint(fh,fa,38,-1),kickIK);
+ if(armIK){
+  if(pose==='punch'){
+   // Extend the jab horizontally. At very short reach, fold the elbow
+   // underneath the hand so the guard doesn't jab through the other fighter.
+   const tucked=clamp((83-point[0])/35);
+   fe=tween(fe,joint(fs,fg,23+tucked*4,1),armIK);
+  }else ne=tween(ne,joint(ns,ng,31,1),armIK);
+ }
  base=frame();
  if(down){
   const f=ease(t/.82),bounce=sin(PI*clamp((t-.82)/.18))*3;
@@ -1081,9 +1227,14 @@ function drawFighter(ctx,id,x,y,facing=1,pose='idle',t=0,clock=0,hp=100){
     p(red,-15,4,-12,1,-6,5,-2,1,2,7,9,2,14,4,8,9,1,8,-5,5,-10,9);
    }
  }
+ // Long capes and the weight-bearing hand in a sweep end at floor level.
+ if(pose==='lowkick'||pose==='crouch')bottom=min(bottom,Y+1);
+ if(info.glint>0&&!info.reduced)highlight(info.glint);
  pen.putImageData(im,0,0,left,top,right-left,bottom-top);
  ctx.save();ctx.translate(round(x),round(y));ctx.scale(facing,1);ctx.imageSmoothingEnabled=false;
  ctx.drawImage(buf,left,top,right-left,bottom-top,left-X,top-Y,right-left,bottom-top);ctx.restore();
 }
 globalThis.drawFighter=drawFighter;
+globalThis.fighterContact=fighterContact;
+globalThis.strikePoint=strikePoint;
 })();
