@@ -1,4 +1,4 @@
-/* BLOOD RIVALS 0.2. The simulation owns combat time (120 ticks/s).
+/* BLOOD RIVALS 0.4. The simulation owns combat time (120 ticks/s).
    A paused game, including a cinematic, advances no timers. */
 (()=>{
 'use strict';
@@ -30,19 +30,126 @@ const CAST=[
  ['Зарвех','Солнце бездны',129,1.12,.97,'Спецудар полностью обнуляет заряд врага.','reach']
 ].map(([name,special,speed,damage,rate,perk,style],id)=>Object.freeze({id,name,special,speed,damage,rate,perk,style}));
 Object.freeze(CAST);
+
+// Short commands are prefix-free within a fighter's book. P/K are the two
+// attacks; U/L use the same buttons with the stick lowered. The last strike
+// has its own wind-up, extra direct damage and secondary effect.
+const inputs={P:'punch',K:'kick',U:'uppercut',L:'lowkick'};
+const effectNames={
+ stun:'Оглушение',launch:'Подброс',pull:'Притяжение',wall:'Отброс',heal:'Лечение',
+ burn:'Горение',cold:'Замедление',drain:'Кража заряда',void:'Сброс заряда',
+ charge:'Заряд',open:'Окно контратаки',dash:'Рывок'
+};
+const xrayEffect=['Отброс','Отброс','Отброс','Отброс','Лечение +10','Горение','Замедление','Телепорт','Отброс','Отброс','Отброс','Сброс заряда'];
+// Each row ends with two signature skills. Their first letter gives the
+// physical strike used, not a third button the user has to press.
+const books=[
+ [
+  ['PPK','Глухой звон',5,46,'stun'],['PKU','Последний вздох',7,54,'launch'],['PLP','Петля',6,35,'pull'],
+  ['KPKP','Полночный суд',10,53,'wall'],['UPKP','Без права голоса',8,38,'open'],['LKUP','Клятва палача',11,43,'drain'],
+  ['L','Узел на шее',15,49,'pull'],['U','Приговор',22,63,'launch']
+ ],
+ [
+  ['KKP','Эхо склепа',6,36,'drain'],['PKL','Слепое пятно',5,45,'cold'],['KUL','Шёпот могил',8,48,'stun'],
+  ['PLUP','Шестой голос',9,34,'heal'],['KPKU','Беззвучный крик',11,52,'launch'],['LPPK','По ту сторону',8,47,'void'],
+  ['P','Зов покойных',13,39,'drain'],['K','Провал памяти',21,57,'void']
+ ],
+ [
+  ['PKP','Обратный ток',4,28,'charge'],['PPU','Пробой фазы',6,43,'launch'],['LPK','Земляной контур',5,39,'stun'],
+  ['KPKK','Потеря сигнала',9,41,'void'],['PPKK','Короткая цепь',8,45,'burn'],['KUPP','Петля разряда',10,31,'open'],
+  ['U','Искровой зазор',14,38,'stun'],['P','Нулевая фаза',19,43,'dash']
+ ],
+ [
+  ['KPK','Речной затвор',6,57,'stun'],['KPU','Под жернова',8,56,'launch'],['UKP','Срыв плотины',7,47,'wall'],
+  ['PPKU','Колесо мельницы',12,60,'wall'],['PPPK','Пуд соли',11,59,'open'],['UPLK','Девятый оборот',9,55,'pull'],
+  ['K','Мёртвая вода',16,61,'cold'],['P','Костяная мука',24,68,'wall']
+ ],
+ [
+  ['PPL','Тёмный шов',5,46,'heal'],['LPP','Пульс в ладони',6,33,'drain'],['KLU','Час расплаты',7,49,'cold'],
+  ['PKKU','Линия жизни',9,51,'heal'],['KKLK','Маятник',8,47,'pull'],['UKUK','Поправка времени',11,53,'stun'],
+  ['P','Второй пульс',12,43,'heal'],['U','Остановка часов',21,58,'cold']
+ ],
+ [
+  ['KKL','Под золой',6,49,'burn'],['LKP','Лава в жилах',5,37,'charge'],['PLK','Вспышка горна',7,48,'wall'],
+  ['KPPU','Чёрный дым',9,56,'launch'],['LUPK','Пепельный град',10,51,'burn'],['KULK','Сердце печи',11,55,'stun'],
+  ['L','Яма углей',14,51,'burn'],['K','Фронт пожара',22,60,'wall']
+ ],
+ [
+  ['PUK','Раскол льда',5,47,'wall'],['KUK','Белое безмолвие',7,49,'cold'],['UPP','Северный след',6,37,'open'],
+  ['PPUP','Под настом',10,41,'stun'],['LPLP','Мороз по коже',8,34,'cold'],['KPKL','Стеклянный снег',11,48,'void'],
+  ['L','Волчья стужа',15,50,'cold'],['U','Расколотые врата',22,57,'launch']
+ ],
+ [
+  ['KPP','Двойное дно',6,32,'dash'],['KPL','Блик в воде',5,41,'pull'],['PUL','Тень чужого лица',7,46,'drain'],
+  ['PUPP','Осколок ночи',9,30,'void'],['LPUP','Зеркальный шаг',8,32,'open'],['LKKP','Кривое отражение',10,35,'heal'],
+  ['K','Изнанка стекла',14,45,'pull'],['P','Отражённый рывок',20,42,'dash']
+ ],
+ [
+  ['KUU','Клык стаи',7,44,'launch'],['LKK','Гон',6,43,'dash'],['PUP','Голодный след',5,31,'heal'],
+  ['KPLP','Рваная тропа',10,36,'pull'],['PKKL','Охотничий круг',8,44,'stun'],['UPPK','Затмение луны',11,49,'wall'],
+  ['P','След крови',14,41,'heal'],['U','Прыжок вожака',21,49,'launch']
+ ],
+ [
+  ['KUP','Опорный камень',7,40,'stun'],['KLL','Ров',6,54,'pull'],['PLU','Линия осады',8,57,'launch'],
+  ['KLPP','Удар набата',11,44,'charge'],['UPPL','Падение башни',10,56,'wall'],['KKPU','Стальной заслон',12,47,'open'],
+  ['U','Подъём решётки',16,56,'open'],['K','Медный таран',24,73,'wall']
+ ],
+ [
+  ['LPU','Петля кукловода',4,43,'pull'],['LLP','Шёлковый узел',6,30,'stun'],['LUP','Порванная нить',7,32,'drain'],
+  ['PPKL','Занавес',10,46,'void'],['KPUL','Танец на струнах',9,41,'launch'],['LKPK','Пятый акт',8,45,'heal'],
+  ['L','Сеть на запястьях',13,44,'pull'],['P','Красная сцена',20,47,'stun']
+ ],
+ [
+  ['KLP','Дно океана',7,34,'void'],['UPL','Прилив',6,45,'pull'],['LKU','Око бури',8,47,'launch'],
+  ['KLKP','Корона глубин',11,39,'drain'],['PUUP','Горизонт событий',10,36,'stun'],['LPPU','Затмение моря',12,55,'wall'],
+  ['P','Обратное течение',15,44,'pull'],['K','Безлунная ночь',23,56,'void']
+ ]
+];
+function directDamage(f,seq){
+ let n=0;
+ for(let i=0;i<seq.length;i++){
+   n+=Math.round(f.damage*moves[seq[i]].power);
+   if(i&&seq[i]!==seq[i-1])n+=Math.min(3,i+1);
+   if(f.id===0&&i===2)n+=6;
+ }
+ return n
+}
+const catalogue=books.map((rows,id)=>{
+ const fighter=CAST[id];
+ const items=rows.map(([code,name,power,hundredths,bonus],i)=>{
+   const combo=i<6,seq=combo?[...code].map(c=>inputs[c]):[i===6?'down':'forward','special'];
+   const kind=combo?seq[seq.length-1]:inputs[code];
+   const damage=combo?directDamage(fighter,seq)+power:power;
+   const time=hundredths/100;
+   return Object.freeze({id:id*9+i,name,seq:Object.freeze(seq),damage,cost:combo?0:i===6?35:60,
+     type:combo?'combo':'skill',kind,time,bonus,effect:effectNames[bonus],power})
+ });
+ items.push(Object.freeze({id:id*9+8,name:fighter.special,seq:Object.freeze(['special']),cost:100,
+   type:'xray',kind:'special',time:+(moves.special.time*fighter.rate).toFixed(2),
+   damage:Math.round(fighter.damage*moves.special.power),effect:xrayEffect[id]}));
+ return {combos:Object.freeze(items.slice(0,6)),specials:Object.freeze(items.slice(6))}
+});
+const Techniques=Object.freeze({
+ list:id=>catalogue[id]?.combos||[],
+ specials:id=>catalogue[id]?.specials||[]
+});
 const person=(id,slot)=>({
  ...CAST[id],slot,hp:100,energy:0,x:slot?420:220,sign:slot?-1:1,
  y:0,vy:0,knock:0,action:null,guard:false,crouch:false,walk:0,stride:0,hitKind:null,stun:0,stunMax:0,combo:0,
  chain:0,glint:0,warning:null,guardTime:0,rest:0,think:0,retreat:0,duck:0,
  lastKind:'',repeated:0,patternTime:0,priorHit:'',parry:0,parryRest:0,riposte:0,
- freeze:0,burn:0
+ freeze:0,burn:0,guardHeld:0,link:0,history:[],thrown:false,grabbed:false,recovery:0,spentRage:false,rage:0
 });
 class Duel{
-  constructor(hero=0,level=0,emit=()=>{},random=Math.random,enemy=hero===0?1:0){
+  constructor(hero=0,level=0,emit=()=>{},random=Math.random,enemy=hero===0?1:0,options={}){
     this.hero=CAST[hero]?hero:0;
     this.enemy=CAST[enemy]?enemy:(this.hero===0?1:0);
     this.level=levels[level]?level:0;
     this.cpu=levels[this.level];this.emit=emit;this.rand=random;
+    this.training=!!options.training;
+    this.dummy=['idle','guard','attack'].includes(options.dummy)?options.dummy:'idle';
+    this.survival=!this.training&&!!options.survival;
+    this.startHealth=this.survival&&Number.isFinite(options.hp)?clamp(Math.round(options.hp),1,100):100;
     this.wins=[0,0];this.round=0;this.next();
   }
   next(){
@@ -50,45 +157,112 @@ class Duel{
     this.units=[person(this.hero,0),person(this.enemy,1)];
     this.units[1].rest=.8;this.hold=0;this.time=75;this.winner=-1;this.finished=false;
     this.fin=null;this.last=null;this.queued=null;this.blockHeld=false;
+    this.grab=null;this.units[0].hp=this.startHealth;
+    if(this.training)this.resetPractice();
     this.mode('intro');
   }
   mode(name){
     this.phase=name;this.elapsed=0;this.emit('phase',name,this);
   }
   get gap(){return this.units[1].x-this.units[0].x}
-  key(move){
-    if(this.phase!=='fight'||!(move==='jump'||Object.hasOwn(moves,move)))return;
-    if(move==='special'&&this.units[0].energy<100){this.emit('need',this.units[0]);return}
-    this.queued={move,left:.245};
+  setDummy(mode){
+    if(!this.training||!['idle','guard','attack'].includes(mode))return;
+    this.dummy=mode;
+    const c=this.units[1];c.warning=null;c.guardTime=c.duck=0;c.crouch=false;c.guard=mode==='guard';
+    if(mode!=='attack'&&!this.grab)c.action=null;
+  }
+  resetPractice(){
+    if(!this.training)return;
+    const [a,b]=this.units;
+    Object.assign(a,person(a.id,0),{x:277,energy:100});
+    Object.assign(b,person(b.id,1),{x:363,guard:this.dummy==='guard',rest:.8});
+    this.queued=this.last=this.grab=null;this.hold=0;this.blockHeld=false;
+  }
+  // Chain up to four explicit taps. A slide or duplicate event immediately
+  // after wind-up must not turn a single touch into a second attack.
+  key(move,keys){
+    if(this.phase!=='fight'||!(move==='jump'||move==='throw'||Object.hasOwn(moves,move)))return;
+    const f=this.units[0];
+    if(this.grab){
+      if(move==='throw'&&this.grab.d===f)this.releaseGrab(true);
+      return;
+    }
+    const a=f.action;
+    if(a&&!a.air&&!a.linked&&!a.connected&&a.p*a.duration<.058&&!this.queued)return;
+    if(keys?.down&&move==='punch')move='uppercut';
+    if(keys?.down&&move==='kick')move='lowkick';
+    let tech=null;
+    if(move==='special'){
+      tech=Techniques.specials(f.id)[keys?.down?0:keys?.right?1:2];
+      if(f.energy<tech.cost){this.emit('need',f,tech.cost);return}
+    }
+    const next={move,tech,left:a||this.queued?1.2:.245,matchDown:!keys&&!a&&!this.queued};
+    if(this.queued){
+      let q=this.queued,count=1;
+      while(q.next){count++;q=q.next}
+      if(count>=4)return;
+      q.next=next;
+    }else this.queued=next;
   }
   charge(f,n){
     const was=f.energy;
-    f.energy=clamp(was+n,0,100);
+    f.energy=this.training&&!f.slot?100:clamp(was+n,0,100);
     if(was<100&&f.energy===100)this.emit('charged',f);
   }
-  begin(f,kind){
+  // Match a suffix, so a failed start doesn't consume the next valid combo.
+  pending(f,kind){
+    if(!f.history.length||!f.link)return null;
+    const current=f.history.concat(kind);
+    return Techniques.list(f.id).find(t=>{
+      const offset=current.length-t.seq.length;
+      return offset>=0&&t.seq.every((m,i)=>m===current[i+offset])
+    })||null;
+  }
+  breakChain(f){
+    f.history.length=0;f.link=f.chain=f.combo=0;f.priorHit='';
+  }
+  begin(f,kind,tech=null){
     if(kind==='jump'){
       if(!f.y&&!f.vy){f.vy=403;f.guard=f.crouch=false;this.emit('jump',f)}
       return;
     }
-    const info=moves[kind];
+    const grab=kind==='throw';
+    if(grab)kind='punch';
     if(kind==='special'){
-      if(f.energy<100||f.y>0)return;
-      f.energy=0;
-    }
+      tech=tech||Techniques.specials(f.id)[2];
+      if(f.energy<tech.cost||f.y>0)return;
+      this.charge(f,-tech.cost);kind=tech.kind;
+    }else if(!grab)tech=this.pending(f,kind);
+    const info=moves[kind],linked=!!(f.link&&f.history.length)&&!grab;
+    const air=!!f.y&&['kick','punch'].includes(kind);
+    let time=grab?.72:tech?.time||info.time*f.rate;
+    if(!tech&&!grab&&linked&&f.lastKind!==kind)time*=.88;
+    if(air)time*=.73;
+    if(f.rage)time*=.90;
     f.guard=f.crouch=false;f.walk=0;
     f.repeated=f.lastKind===kind&&f.patternTime>0?f.repeated+1:1;
     f.lastKind=kind;f.patternTime=1.38;
-    f.action={kind,p:0,duration:info.time*f.rate,connected:false,swing:false};
+    f.action={kind,p:0,duration:time,connected:false,swing:false,tech,throw:grab,air,linked};
     this.emit('windup',f);
   }
   player(f,keys,dt){
     if(this.queued&&(this.queued.left-=dt)<=0)this.queued=null;
     const raise=keys.block&&!this.blockHeld;
     this.blockHeld=!!keys.block;
-    if(f.stun>0||f.action)return;
+    if(f.stun>0)return;
+    // Let a launched opponent drop within shin range before the sweep.
+    if(f.link&&this.queued?.move==='lowkick'&&this.units[1].y>12&&!keys.block)return;
+    if(f.action){
+      const a=f.action,m=this.queued?.move;
+      // Only a clean hit can cancel recovery. Repeated single-button mashing
+      // still has its ordinary recovery, except for a short aerial follow-up.
+      if(!m||!a.clean||a.throw||a.tech||m==='throw'||a.p<(a.air?.51:.59)||(!a.air&&m===a.kind))return;
+      if(f.y&&m!=='punch'&&m!=='kick')return;
+      f.action=null;
+    }
     const grounded=!f.y&&!f.vy;
     f.guard=!!keys.block&&grounded;
+    f.guardHeld=f.guard?f.guardHeld+dt:0;
     f.crouch=!!keys.down&&grounded&&!f.guard;
     if(f.guard){
       if(raise&&!f.parryRest){f.parry=.16;f.parryRest=.54}
@@ -96,10 +270,14 @@ class Duel{
     }
     f.parry=0;
     if(this.queued){
-      let m=this.queued.move;
-      if(f.crouch&&m==='kick')m='lowkick';
-      if(f.crouch&&m==='punch')m='uppercut';
-      if(grounded||m==='punch'||m==='kick'){this.queued=null;this.begin(f,m)}
+      const q=this.queued;
+      let m=q.move;
+      if(q.matchDown&&f.crouch&&m==='kick')m='lowkick';
+      if(q.matchDown&&f.crouch&&m==='punch')m='uppercut';
+      if(grounded||m==='punch'||m==='kick'){
+        this.queued=q.next||null;if(this.queued)this.queued.left=1.2;
+        this.begin(f,m,q.tech)
+      }
     }
     if(!f.action&&!f.crouch)f.walk=(Number(!!keys.right)-Number(!!keys.left))*f.speed*clamp(keys.axis??1,.4,1);
   }
@@ -109,6 +287,11 @@ class Duel{
     this.emit('warn',f);
   }
   brain(f,o,dt){
+    if(this.training&&this.dummy!=='attack'){
+      f.guard=this.dummy==='guard'&&!f.stun;
+      if(!f.stun&&this.gap>89)f.walk=-88;
+      return;
+    }
     const l=this.cpu,dist=this.gap,rand=this.rand,style=f.style;
     const pace=l.walk*f.speed/126;
     f.rest-=dt;f.think-=dt;f.retreat-=dt;f.guardTime-=dt;f.duck-=dt;
@@ -120,7 +303,7 @@ class Duel{
       f.warning.left-=dt;
       if(f.warning.left<=0){
         let kind=f.warning.kind;
-        if(kind==='special'&&f.energy<100)kind='kick';
+        if(kind==='special'&&(f.energy<100||f.y))kind='kick';
         this.begin(f,kind);
         f.warning=null;f.rest=(l.wait+rand()*.47)*(style==='press'?.81:1)+f.action.duration;
         f.retreat=rand()<(style==='feint'?.78:style==='press'?.12:.35)?f.action.duration+.29:0;
@@ -142,7 +325,7 @@ class Duel{
     }
     if(f.think<=0){
       f.think=.21+rand()*.24;
-      const chance=l.guard+.07*Math.min(3,o.combo)+(style==='guard'?.07:0);
+      const chance=!this.level&&o.link?.045:l.guard+.07*Math.min(3,o.combo)+(style==='guard'?.07:0);
       if(dist<145&&(act||o.chain>0)&&rand()<chance){
         f.guard=true;f.guardTime=.33+rand()*.43;return;
       }
@@ -150,10 +333,12 @@ class Duel{
     if(f.retreat>0&&dist<162){f.walk=pace*.82;return}
     const rush=f.energy>=100&&(dist<215||f.id===7);
     const reach=style==='reach'?126:style==='press'?96:112;
+    if(o.guardHeld>.9&&dist>82&&!rush){f.walk=-pace;return}
     if(dist>reach&&!rush){f.walk=-pace;return}
     if(f.rest<=0){
       let kind;
       if(rush)kind='special';
+      else if(o.guardHeld>.9&&dist<=84)kind='throw';
       else if(dist>115)kind='kick';
       else if(o.crouch)kind=dist<=99?'uppercut':'lowkick';
       else if(dist<=98&&(o.y>0||f.id===3&&o.guard))kind='uppercut';
@@ -176,8 +361,15 @@ class Duel{
     f.glint=Math.max(0,f.glint-dt);f.chain=Math.max(0,f.chain-dt);
     f.parry=Math.max(0,f.parry-dt);f.parryRest=Math.max(0,f.parryRest-dt);
     f.riposte=Math.max(0,f.riposte-dt);f.patternTime=Math.max(0,f.patternTime-dt);
-    if(!f.chain)f.combo=0;
+    if(!f.stun)f.thrown=false;
+    f.link=Math.max(0,f.link-dt);
+    if(!f.chain)this.breakChain(f);
     if(this.phase==='fight'){
+      if(this.training&&f.recovery>0&&(f.recovery-=dt)<=0){
+        f.hp=100;f.rage=f.burn=f.freeze=0;f.spentRage=false;
+      }
+      f.rage=Math.max(0,f.rage-dt);
+      this.triggerRage(f);
       f.freeze=Math.max(0,f.freeze-dt);
       if(f.burn>0){
         const prev=f.burn;
@@ -190,13 +382,15 @@ class Duel{
       const a=f.action,prev=a.p;
       a.p+=dt*(f.freeze?.76:1)/a.duration;
       const adv=p=>clamp((p-.11)/.34,0,1);
-      const boost=(adv(a.p)-adv(prev))*moves[a.kind].advance;
+      const technique=a.tech?.type==='skill';
+      const advance=a.throw?8:technique?(a.tech.cost===35?46:96):moves[a.kind].advance+(a.linked?21:0);
+      const boost=(adv(a.p)-adv(prev))*advance;
       f.x+=f.sign*Math.min(boost,Math.max(0,this.gap-68));
-      if(f.id===7&&a.kind==='special'&&prev<.24&&a.p>=.24){
-        f.x+=f.sign*Math.max(0,this.gap-108);
+      if((f.id===7&&a.kind==='special'||a.tech?.bonus==='dash')&&prev<.24&&a.p>=.24){
+        f.x+=f.sign*Math.max(0,this.gap-87);
       }
       if(!a.swing&&a.p>.24){a.swing=true;this.emit('swing',f)}
-      if(a.p>=1)f.action=null;
+      if(a.p>=1){if(!a.connected)this.breakChain(f);f.action=null;}
     }
   }
   bounds(){
@@ -207,42 +401,120 @@ class Duel{
       b.x=a.x+65;
     }
   }
-  impact(f,d,kind){
-    const move=moves[kind],special=kind==='special',block=d.guard;
+  // Throws are interruptible before the bind. Once caught, the victim has
+  // a fixed break window even if the match is running on a slow phone.
+  bind(f,d){
+    if(d.action?.throw&&d.action.p>.20){this.clash(f,d);return}
+    f.action.connected=true;f.action.p=.43;
+    this.grab={f,d,left:.34,span:.34};
+    this.queued=null;
+    d.action=d.warning=null;d.grabbed=true;d.guard=d.crouch=false;d.parry=d.guardTime=d.duck=0;
+    f.knock=d.knock=f.walk=d.walk=0;
+    this.breakChain(d);this.breakChain(f);
+    this.emit('grab',{f,d});
+  }
+  releaseGrab(escaped){
+    const {f,d}=this.grab;
+    this.grab=null;d.grabbed=false;
+    if(escaped){
+      f.action=null;f.stun=f.stunMax=.28;f.hitKind='parry';d.riposte=.7;
+      f.knock=-f.sign*240;d.knock=-d.sign*90;
+      this.emit('escape',{f,d});return;
+    }
+    f.action.p=.5;this.emit('throw',{f,d});
+    this.impact(f,d,'uppercut',true)
+  }
+  clash(f,d){
+    for(const unit of [f,d]){
+      unit.action=unit.warning=null;unit.stun=unit.stunMax=.22;
+      unit.hitKind='parry';unit.knock=-unit.sign*185;
+      this.breakChain(unit);this.charge(unit,8);
+    }
+    this.queued=null;this.hold=.085;this.emit('clash',{f,d})
+  }
+  triggerRage(f){
+    if(!f.spentRage&&f.hp<=25&&f.hp>0){
+      f.spentRage=true;f.rage=6;
+      this.emit('rage',f)
+    }
+  }
+  apply(f,d,tech){
+    switch(tech.bonus){
+      case 'launch':d.vy=280;d.knock*=.4;break;
+      case 'wall':d.knock=f.sign*670;break;
+      case 'stun':d.stun=d.stunMax=.68;break;
+      case 'pull':d.knock=d.sign*480;break;
+      case 'heal':f.hp=Math.min(100,f.hp+7);break;
+      case 'burn':d.burn=2.4;break;
+      case 'cold':d.freeze=2.3;break;
+      case 'charge':this.charge(f,20);break;
+      case 'drain':{
+        const amount=Math.min(20,d.energy);
+        this.charge(d,-amount);this.charge(f,amount);break
+      }
+      case 'void':this.charge(d,-100);break;
+      case 'open':f.riposte=1.36;break;
+      case 'dash':d.knock=f.sign*27;d.stun=d.stunMax=.44;break;
+    }
+  }
+  impact(f,d,kind,thrown=false){
+    const move=moves[kind],special=kind==='special',block=d.guard&&!thrown;
+    const action=f.action,tech=action.tech;
+    const skill=tech?.type==='skill',combo=tech?.type==='combo';
+    const air=!thrown&&!block&&!special&&!skill&&(!!f.y||!!d.y);
     const perfect=block&&d.parry>0;
     const counter=!block&&f.riposte>0;
-    const chainBonus=!block&&!special&&f.combo&&kind!==f.priorHit?Math.min(3,f.combo+1):0;
-    const power=move.power*f.damage*(f.slot?this.cpu.scale:1);
-    let proc='',extra=0,gain=move.gain;
+    const chainBonus=!block&&!special&&!skill&&!thrown&&f.combo&&kind!==f.priorHit?Math.min(3,f.combo+1):0;
+    const power=(thrown?17*f.damage:skill?tech.damage:move.power*f.damage)*(f.slot?this.cpu.scale:1);
+    let proc='',extra=0,gain=thrown?19:skill?0:move.gain;
     if(!block){
       if(!special)extra=chainBonus+(counter?5:0);
-      if(f.id===0&&f.combo===2){extra+=6;proc='Клеймо'}
-      if(f.id===2&&kind==='punch'){gain+=8;proc='Перегрузка'}
+      if(combo)extra+=tech.power;
+      if(air)extra+=3;
+      if(f.id===0&&f.combo===2&&!skill&&!thrown){extra+=6;proc='Клеймо'}
+      if(f.id===2&&kind==='punch'&&!skill){gain+=8;proc='Перегрузка'}
       if(f.id===8&&f.hp<=35){extra+=Math.round(power*.25);proc='Ярость'}
+      if(f.rage)extra+=Math.round(power*.2);
     }
     const crush=f.id===3&&kind==='uppercut'&&this.gap<=88;
     const damage=block?(perfect?0:special||crush?5:0):Math.round(power)+extra;
-    d.hp=Math.max(0,d.hp-damage);
-    f.action.connected=true;f.riposte=0;
+    d.hp=Math.max(this.training?1:0,d.hp-damage);
+    if(damage)d.recovery=2;
+    action.connected=true;action.clean=!block;f.riposte=0;
     if(!block){
-      d.stun=d.stunMax=move.stun;d.action=null;d.warning=null;d.guardTime=d.duck=0;
-      d.crouch=false;d.riposte=0;
-      d.knock=-d.sign*move.push*10;
+      d.stun=d.stunMax=thrown?.6:move.stun;d.action=null;d.warning=null;d.guardTime=d.duck=0;
+      d.crouch=false;d.riposte=0;d.thrown=thrown;
+      d.knock=f.sign*(thrown?770:move.push*10);
       if(d.slot){d.rest=Math.max(d.rest,.15);if(special)d.retreat=0}
-      d.chain=0;d.combo=0;f.combo++;f.chain=.91;f.priorHit=kind;
+      else this.queued=null;
+      this.breakChain(d);
+      f.combo++;f.chain=1.15;f.priorHit=kind;
+      if(skill||special||thrown){
+        f.history.length=0;f.link=0
+      }else{
+        if(!f.link)f.history.length=0;
+        f.history.push(kind);
+        if(f.history.length>4)f.history.shift();
+        f.link=combo?0:f.chain;
+      }
       d.glint=.075;d.hitKind=kind;
-      if(special)d.vy=216;
+      if(thrown)d.vy=296;
+      else if(special)d.vy=216;
       else if(kind==='uppercut')d.vy=249;
+      else if(air&&f.y&&!d.y){
+        d.vy=205;d.knock*=.55;
+      }
       this.charge(d,damage+4);
-      if(f.id===1&&kind==='lowkick'){
+      if(f.id===1&&kind==='lowkick'&&!skill){
         const stolen=Math.min(d.energy,12);gain+=stolen;this.charge(d,-stolen);proc='Кража заряда'
       }
       if(f.id===4&&special){f.hp=Math.min(100,f.hp+10);proc='Исцеление'}
       if(f.id===5&&(kind==='lowkick'||special)){d.burn=1.6;proc='Горение'}
-      if(f.id===6&&(kind==='uppercut'||special)){d.freeze=1.95;proc='Иней'}
+      if(f.id===6&&(!thrown&&kind==='uppercut'||special)){d.freeze=1.95;proc='Иней'}
       if(f.id===10&&kind==='lowkick'){d.knock=d.sign*360;proc='Притяжение'}
-      if(f.id===11&&special){d.energy=0;proc='Поглощение'}
+      if(f.id===11&&special){this.charge(d,-100);proc='Поглощение'}
       this.charge(f,gain);
+      if(tech)this.apply(f,d,tech);
     }else{
       d.knock=-d.sign*(special?305:145);f.knock=-f.sign*115;
       if(crush&&!perfect)proc='Пробой';
@@ -250,10 +522,8 @@ class Duel{
         d.parry=0;d.riposte=.8;d.knock=0;
         f.stun=f.stunMax=.28;f.action=null;f.knock=-f.sign*75;
       }
-      // A repeated blocked move invites a counterattack. There is still
-      // enough time to let go of the attack and raise a guard.
       const reply=f.repeated>=3?1:this.level===1?.62:.87;
-      if(d.slot&&d.hp>0&&this.level&&!special&&this.rand()<reply){
+      if(d.slot&&d.hp>0&&this.level&&!special&&(!this.training||this.dummy==='attack')&&this.rand()<reply){
         const heavy=d.energy===100&&f.repeated>=3;
         this.warn(d,heavy?'special':'kick',heavy?.18:f.repeated>=3?.13:.19);
         d.warning.reply=true;
@@ -262,17 +532,28 @@ class Duel{
       if(f.stun>0)f.hitKind='parry';
       this.charge(d,(perfect?28:14)+(d.id===9?12:0));
       this.charge(f,Math.round(move.gain/3));
-      f.chain=0;f.combo=0;
+      this.breakChain(f);
     }
-    this.hold=perfect?.091:block?.05:special?.14:kind==='uppercut'?.108:kind==='kick'?.095:.067;
-    this.last={f,d,kind,damage,block,perfect,counter,chainBonus,proc};
+    this.hold=thrown?.14:perfect?.091:block?.05:special?.14:kind==='uppercut'?.108:kind==='kick'?.095:.067;
+    this.last={f,d,kind,damage,block,perfect,counter,chainBonus,proc,thrown,air,tech};
     this.emit('hit',this.last);
+    if(tech&&!block)this.emit('technique',{f,d,tech});
     if(d.hp===0)this.resolve(f.slot);
+    else this.triggerRage(d);
+  }
+  collision(f,tolerance=0){
+    const d=this.units[1-f.slot],a=f.action;
+    if(!a||a.connected||a.p+tolerance/a.duration<.423||a.p>=.57)return false;
+    if(a.throw)return this.gap<=84&&f.y===0&&d.y===0&&d.stun<=0;
+    const kind=a.kind;
+    if(kind==='punch'&&d.crouch)return false;
+    const height=kind==='lowkick'?14:kind==='special'||kind==='uppercut'||a.air?95:61;
+    return this.gap<=moves[kind].reach&&Math.abs(f.y-d.y)<height
   }
   resolve(w){
     this.winner=w;
     if(w>=0)this.wins[w]++;
-    this.finished=this.wins[w]===2;
+    this.finished=w>=0&&this.wins[w]===(this.survival?1:2);
     this.queued=null;
     for(const f of this.units){f.warning=null;f.guard=f.crouch=false;f.walk=0}
     this.mode('ko');
@@ -289,7 +570,7 @@ class Duel{
     this.elapsed+=dt;
     const [a,b]=this.units;
     if(this.phase==='intro'){
-      if(this.elapsed>1.8)this.mode('fight');return;
+      if(this.elapsed>(this.training?.36:1.8))this.mode('fight');return;
     }
     if(this.phase==='ko'){
       for(const f of this.units)this.motion(f,dt*.47);
@@ -304,12 +585,21 @@ class Duel{
     if(this.phase==='finish'){
       const t=this.elapsed;
       a.x=this.fin.sx+(this.fin.ex-this.fin.sx)*Math.min(1,t/.55);
-      if(t>=1.02&&!this.fin.hit){this.fin.hit=true;this.hold=.17;this.emit('shatter',this.fin.type,b)}
+      if(t>=1.24&&!this.fin.hit){this.fin.hit=true;this.hold=.17;this.emit('shatter',this.fin.type,b)}
       if(t>=3.1)this.mode('result');
       return;
     }
     if(this.phase!=='fight')return;
-    this.time=Math.max(0,this.time-dt);
+    if(this.grab){
+      const g=this.grab;
+      g.left-=dt;
+      if(g.left<=0){
+        const escaped=g.d.slot&&(!this.training||this.dummy==='attack')&&this.rand()<[.04,.22,.38][this.level];
+        this.releaseGrab(escaped)
+      }
+      return;
+    }
+    if(!this.training)this.time=Math.max(0,this.time-dt);
     if(this.time===0){this.resolve(a.hp===b.hp?-1:a.hp>b.hp?0:1);return}
     for(const f of this.units){f.walk=0;this.motion(f,dt)}
     this.player(a,keys,dt);this.brain(b,a,dt);
@@ -319,19 +609,17 @@ class Duel{
       f.stride+=step*f.sign/11;
     }
     this.bounds();
-    // Prefer the earlier active frame if both attacks become live in one step.
-    const active=this.units.filter(f=>f.action&&!f.action.connected&&f.action.p>=.423&&f.action.p<.57);
-    if(active.length>1)active.sort((f,g)=>g.action.p-f.action.p);
-    for(const f of active){
-      const d=this.units[1-f.slot],act=f.action;
-      if(!act||this.phase!=='fight')break;
-      const kind=act.kind;
-      if(kind==='punch'&&d.crouch)continue;
-      const height=kind==='lowkick'?14:kind==='special'||kind==='uppercut'?95:61;
-      if(this.gap<=moves[kind].reach&&Math.abs(f.y-d.y)<height)this.impact(f,d,kind);
-    }
+    const hitA=this.collision(a),hitB=this.collision(b);
+    if(!hitA&&!hitB)return;
+    // Four frames at 120 Hz absorb small timing differences on simultaneous taps.
+    const grace=a.repeated>=3||b.repeated>=3?0:.0334;
+    if(this.collision(a,grace)&&this.collision(b,grace)){this.clash(a,b);return}
+    const f=hitA?a:b,d=hitA?b:a;
+    if(f.action.throw)this.bind(f,d);
+    else this.impact(f,d,f.action.kind);
   }
 }
+globalThis.Techniques=Techniques;
 globalThis.Duel=Duel;
 globalThis.CAST=CAST;
 })();

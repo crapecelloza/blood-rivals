@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>BLOOD RIVALS 0.3 — OSW</title>
+<title>BLOOD RIVALS 0.4 — OSW</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#100815">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,7 +12,7 @@
 <link rel="preload" href="portraits.webp" as="image" fetchpriority="low">
 <link rel="preload" href="stages.webp" as="image" fetchpriority="low">
 <link rel="icon" href="mark.svg">
-<link rel="stylesheet" href="game.css?v=03">
+<link rel="stylesheet" href="game.css?v=04">
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
@@ -30,6 +30,8 @@
 <symbol id="punch" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M3 5h3v6H3zM7 3h3v8H7zm4-1h4v9h-4zm5 2h3v6h-3zM4 12h7l-1 2v3h2v-3l1-2 8-1v5l-5 5H8L3 15v-3Z"/></symbol>
 <symbol id="kick" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 17 10 5l7 4-5 7 2 2c1 1 4 1 5 1l2 3H8Zm10-13 2-3 7 4-2 3Zm-9 7 4-8h2Z"/></symbol>
 <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+<symbol id="cup" viewBox="0 0 24 24"><path d="M6 3H18V8C18 18 6 18 6 8ZM6 5H2Q2 12 7 12M18 5H22Q22 12 17 12M12 16V21M7 21H17"/></symbol>
+<symbol id="grab" viewBox="0 0 24 24"><path d="M4 13V5Q4 2 7 4L8 10V3Q9 1 11 3L12 10V3Q14 2 15 4L16 11V6Q18 4 19 7V14L21 11Q23 10 23 13L18 21H9ZM3 11 1 9M6 19H2"/></symbol>
 </defs>
 </svg>
 <main id="game" data-view="home">
@@ -45,10 +47,10 @@
     <div class="titleblock">
       <h1 aria-label="Blood Rivals"><canvas id="logo" width="546" height="304"></canvas></h1>
       <button class="primary" id="start"><svg><use href="#play"/></svg>ИГРАТЬ</button>
-      <button class="quiet" id="guide"><svg><use href="#pad"/></svg>КАК ИГРАТЬ</button>
+      <div id="homeLinks"><button class="quiet" id="guide"><svg><use href="#pad"/></svg>КАК ИГРАТЬ</button><button class="quiet" id="archive"><svg><use href="#cup"/></svg>КОЛЛЕКЦИЯ</button></div>
     </div>
     <div class="age">18+</div>
-    <div class="edition">V 0.3</div>
+    <div class="edition">V 0.4</div>
     <button id="resumeCup" hidden></button>
   </section>
   <section id="choose" class="view">
@@ -62,6 +64,7 @@
           <div id="epithet"></div>
           <div class="bio-actions">
             <button id="story" class="under">ДОСЬЕ</button>
+            <button id="openMoves" class="under">КОМБО</button>
             <button id="watch" aria-label="Посмотреть X-Ray"><svg><use href="#play"/></svg>X-RAY</button>
           </div>
         </div>
@@ -75,7 +78,7 @@
   <section id="match" class="view">
     <button class="icon back" aria-label="К выбору бойца" data-go="roster"><svg><use href="#back"/></svg></button>
     <div id="modes" role="group" aria-label="Режим">
-      <button data-mode="duel">ПОЕДИНОК</button><button data-mode="cup">ТУРНИР</button>
+      <button data-mode="duel">ПОЕДИНОК</button><button data-mode="cup">ТУРНИР</button><button data-mode="practice">ТРЕНИРОВКА</button><button data-mode="survive">ВЫЖИВАНИЕ</button>
     </div>
     <div id="versus">
       <button id="yourSide" data-go="roster"><i class="face"></i><strong></strong><span>ТЫ</span></button>
@@ -103,11 +106,15 @@
     <div id="note"></div>
     <div id="telegraph">БЛОК!</div>
     <div id="chain"></div>
+    <div id="entrance" hidden><div id="introCard"><i class="face"></i><div><b></b><span></span></div></div></div>
+    <button id="drill" aria-label="Список комбо" hidden><span></span><i></i></button>
+    <button id="drillReset" hidden>СБРОС</button>
     <div id="controls">
       <div id="move" role="group" aria-label="Джойстик. Влево и вправо — движение, вверх — прыжок, вниз — приседание">
         <div id="stick"><div id="knob"></div></div><small>W A S D</small>
       </div>
       <div id="actions">
+        <button data-key="throw"><svg><use href="#grab"/></svg><span>ЗАХВАТ</span><small>H</small></button>
         <button data-key="block"><svg><use href="#shield"/></svg><span>БЛОК</span><small>L</small></button>
         <button data-key="punch"><svg><use href="#punch"/></svg><span>РУКА</span><small>J</small></button>
         <button data-key="kick"><svg><use href="#kick"/></svg><span>НОГА</span><small>K</small></button>
@@ -116,7 +123,7 @@
     </div>
     <div id="finish" hidden>
       <h2>РЕШАЙ!</h2>
-      <div><button id="brutal" class="primary">ДОБИТЬ</button><button id="mercy" class="ghost">ПОЩАДИТЬ</button></div>
+      <div id="finalChoices"></div>
     </div>
   </section>
   <section id="cut" aria-label="Рентген-атака" hidden>
@@ -136,21 +143,39 @@
     <section id="dialog" role="dialog" aria-modal="true" aria-labelledby="modalHeading">
       <button class="icon" id="exit" aria-label="Закрыть"><svg><use href="#close"/></svg></button>
       <h2 id="modalHeading"></h2>
+      <div id="records" hidden>
+        <div class="record-tabs"><button data-record="stats">СТАТИСТИКА</button><button data-record="badges">НАГРАДЫ</button><button data-record="gallery">ГАЛЕРЕЯ</button></div>
+        <div id="stats"></div><div id="badges" hidden></div>
+        <div id="gallery" hidden>
+          <div id="galleryGrid"></div>
+          <div><div id="galleryName"></div><div id="galleryClips"></div><p>Проведи добивание в бою, чтобы открыть запись.</p></div>
+        </div>
+      </div>
+      <div id="movesContent" hidden></div>
       <div id="helpContent" hidden>
         <div><b>Джойстик</b><p>Веди вбок для шага, вверх для прыжка, вниз для приседания. На клавиатуре — WASD.</p></div>
-        <div><b>Комбо</b><p>Чередуй руку (J) и ногу (K). В присяде эти кнопки дают апперкот и подсечку.</p></div>
+        <div><b>Комбо</b><p>На выборе бойца нажми «Комбо» и закрепи серию. Удары рукой (J) и ногой (K) в присяде дают апперкот и подсечку.</p></div>
+        <div><b>Захват и бросок</b><p>Вплотную нажми «Захват» (H). Если схватили тебя, быстро нажми ту же кнопку, чтобы вырваться.</p></div>
+        <div><b>Спецприёмы</b><p>Удерживай джойстик вниз или вперёд и жми кнопку молнии (I). Без направления при полном заряде сработает X-Ray.</p></div>
         <div><b>Контратака</b><p>Удерживай блок (L). Поставь его перед самым ударом и сразу ответь с усилением.</p></div>
         <div><b>Рентген</b><p>Зарядись ударами и блоками. Когда загорится X-RAY (I), подойди и нажми. Блок остановит рентген. В меню выбора бойца нажми ▶ X-RAY, чтобы рассмотреть приём по кадрам.</p></div>
+        <div><b>Выживание</b><p>Один раунд на соперника. Победа вернёт 25 здоровья. Каждый пятый бой — против босса. Поражение или выход в меню завершает серию.</p></div>
+        <div><b>Добивания</b><p>После решающего нокаута выбери приём или пощади соперника. Проведи именное комбо за бой, чтобы выбрать Brutality.</p></div>
         <div><b>Турнир</b><p>Выиграй два раунда в каждом из пяти боёв, чтобы открыть Зарвеха. После нокаута реши, добивать ли соперника.</p></div>
       </div>
       <div id="dossier" hidden>
         <i class="face"></i><div id="life"></div>
         <div id="metrics"></div>
         <strong id="skill"></strong><p id="perk"></p>
+        <div id="weapon"></div><button class="ghost" id="outfit"></button><p id="unlockSkin"></p>
       </div>
       <div id="replaceRun" hidden><p>Новый турнир заменит сохранённый путь. Можно вернуться в меню и продолжить старый.</p><button id="restartCup" class="primary">НАЧАТЬ ЗАНОВО</button></div>
       <div id="settings" hidden>
         <button data-opt="audio">Звук <span></span></button>
+        <label>Музыка<input aria-label="Громкость музыки" data-slider="music" type="range" min="0" max="100" step="5"><output></output></label>
+        <label>Размер джойстика<input aria-label="Размер джойстика" data-slider="stick" type="range" min="75" max="125" step="5"><output></output></label>
+        <label>Видимость джойстика<input aria-label="Видимость джойстика" data-slider="opacity" type="range" min="25" max="100" step="5"><output></output></label>
+        <button id="quality">Качество графики <span></span></button>
         <button data-opt="shake">Тряска камеры <span></span></button>
         <button data-opt="blood">Кровь и расчленение <span></span></button>
         <button data-opt="xray">Рентген-анимации <span></span></button>
@@ -159,12 +184,14 @@
       </div>
       <div id="pauseMenu" class="stack" hidden>
         <button class="primary" data-go="resume">ПРОДОЛЖИТЬ</button>
+        <button id="pauseMoves" class="ghost">КОМБО</button>
+        <button class="ghost" id="dummy" hidden></button>
         <button class="ghost" data-go="help">КАК ИГРАТЬ</button>
         <button class="ghost" data-go="settings">НАСТРОЙКИ</button>
         <button class="quiet" data-go="home">В МЕНЮ</button>
       </div>
       <div id="result" class="stack" hidden>
-        <div id="score"></div><div id="progress" hidden></div>
+        <div id="score"></div><div id="progress" hidden></div><div id="earned" hidden></div>
         <button class="primary" id="rematch">РЕВАНШ</button>
         <button class="ghost" data-go="roster">ВЫБРАТЬ БОЙЦА</button>
         <button class="quiet" data-go="home">В МЕНЮ</button>
@@ -173,15 +200,19 @@
     </section>
   </div>
 </main>
-<script src="fighters.js?v=03"></script>
-<script src="combat.js?v=03"></script>
-<script src="sound.js?v=03"></script>
-<script src="logo.js?v=03"></script>
-<script src="bone.js?v=03"></script>
-<script src="ritual.js?v=03"></script>
-<script src="league.js?v=03"></script>
-<script src="cinema.js?v=03"></script>
-<script src="impact.js?v=03"></script>
-<script src="main.js?v=03"></script>
+<script src="fighters.js?v=04"></script>
+<script src="combat.js?v=04"></script>
+<script src="sound.js?v=04"></script>
+<script src="logo.js?v=04"></script>
+<script src="bone.js?v=04"></script>
+<script src="ritual.js?v=04"></script>
+<script src="league.js?v=04"></script>
+<script src="cinema.js?v=04"></script>
+<script src="impact.js?v=04"></script>
+<script src="arena.js?v=04"></script>
+<script src="finales.js?v=04"></script>
+<script src="moves.js?v=04"></script>
+<script src="records.js?v=04"></script>
+<script src="main.js?v=04"></script>
 </body>
 </html>

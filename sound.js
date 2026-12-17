@@ -13,6 +13,7 @@
     const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
     if (!AC) return;
     ctx = new AC({latencyHint:'interactive'});
+    try{globalThis.speechSynthesis?.getVoices()}catch{}
     // Saturation on the sum catches stacked impacts and the loudest transients.
     const soft = ctx.createWaveShaper();
     soft.curve = Float32Array.from({length:2049}, (_,i) => .93 * Math.tanh(1.48*(i/1024-1)));
@@ -87,93 +88,358 @@
     }
   }
 
-  // Sixteen bars in F# minor. The menu plays a half-time arrangement.
-  const chords = {
-    42:[54,57,61,68], 38:[50,57,61,66],
-    40:[52,59,64,68], 43:[55,59,62,69], 37:[49,56,59,65]
-  };
-  const roots = [42,42,38,40,42,43,38,40,38,40,42,42,38,40,43,37];
-  const lines = [
-    {2:73,5:69,8:66,14:68}, {0:69,6:68,10:66},
-    {2:73,5:69,8:66,14:64}, {0:68,6:71,10:68},
-    {2:73,5:69,8:66,14:73}, {0:74,6:71,10:67},
-    {2:69,5:68,8:66,14:64}, {0:68,6:64,12:61},
-    {0:66,8:69}, {0:68,8:71}, {0:73,12:69}, {4:68,10:66},
-    {2:69,5:73,8:78,14:76}, {0:71,6:68,10:64},
-    {2:67,5:71,8:74,14:73}, {0:68,6:65,10:61}
-  ];
-  function beat(t,index,step) {
-    const fight = mode === 'fight';
-    const bar = (index >> 4) % 16, s = index % 16;
-    const root = roots[bar], f = hz(root);
-    const fill = bar%4===3, turn = bar%8===7;
-    // The slight delay on alternating sixteenths leaves space for the kick.
-    t += (s % 2)*.009;
-    if (!s) {
-      chords[root].forEach((note,i) => {
-        const a = hz(note);
-        tone(bed,t,pad,a,a*(i%2 ? .996 : 1.004),step*18,.092,.13,.64,i%2 ? .46 : -.46);
-      });
-      if (!fight) tone(bed,t,'sine',f,f,step*17,.22,.07,.45);
-      if (bar%4===0) hiss(bed,t,.85,.115,6800,2500,.52,.025,.42);
-    }
-    if (s===0 || s===8 || (fight && (s===6 || (s===11 && bar%2===0) || (fill && s===14)))) {
-      tone(bed,t,'sine',141,44,.238,.58);
-      tone(bed,t,'triangle',290,78,.05,.19);
-      hiss(bed,t,.03,.14,3000,600);
-    }
-    if ((fight && (s===4 || s===12 || (turn&&s===15))) || (!fight && s===8)) {
-      const strength = fight ? (s===15 ? .5 : 1) : .43;
-      tone(bed,t,'triangle',221,136,.158,.24*strength);
-      hiss(bed,t,.16,.39*strength,3400,1300,.47);
-      hiss(bed,t+.013,.22,.24*strength,5500,1800,.5,.002,.23);
-      hiss(bed,t+.052,.29,.12*strength,2600,1600,.6,.015,-.36);
-    }
-    if (s%4===2 || (fight && (s%2===0 || (fill && s>11)))) {
-      const open = s===14 || (s===6 && bar%2);
-      hiss(bed,t,open ? .17 : .052,(s%4===2 ? .136 : .064)*(fight?1:.52),8500,6000,1,.001,s%4===2 ? -.25 : .28);
-    }
-    if (fight && [1,3,5,6,7,9,11,13,14,15].includes(s)) {
-      const high = s===3 || s===11 || (fill && s===14);
-      const note = high ? f*2 : (turn&&s===15 ? hz(41) : f);
-      tone(bed,t,bass,note*1.012,note,step*(s===1||s===9?1.87:1.14),
-        high ? .21 : .35,.004,.28,0,['lowpass',high?1800:1150,210,1.35]);
-    }
-    const note = lines[bar][s];
-    if (note && (fight || !(s%2))) {
-      const a = hz(note-(fight?0:12));
-      const d = step * (s===0||s===8 ? 7 : 3.2);
-      tone(bed,t,lead,a*.993,a,d,.139,.014,.32,-.12,['lowpass',3250,1100,.8]);
-      tone(bed,t+.014,'triangle',a*1.006,a*1.004,d,.084,.016,.3,.22);
-      tone(bed,t+step*3,pad,a,a,d*.92,.058,.02,.16,.52);
-      tone(bed,t+step*6,'sine',a,a,d*.92,.038,.02,.16,-.6);
+  // The instruments are recorded into a compact bank on demand. A 24 kHz
+  // source rate keeps all 11 instruments below 2 MB, even on a 48 kHz device.
+  const rate=24000, tau=2*Math.PI;
+  const bank=new Map();
+  const lengths={palm:.23,open:1.75,dead:.16,sub:.98,kick:.34,snare:.46,
+    tom:.54,plate:1.64,hat:.23,iron:2.9,bow:3.98};
+  function resonator(data,h,gain,decay,phase=0) {
+    // Recurrence for a decaying sinusoid. Especially useful for resonant metal.
+    const a=tau*h/rate,k=Math.exp(-1/(rate*decay));
+    const s=2*Math.cos(a)*k,b=k*k;
+    let u=gain*Math.sin(phase),v=gain*Math.sin(phase-a)/k;
+    for(let i=0;i<data.length;i++){
+      data[i]+=u;
+      const w=s*u-b*v;v=u;u=w
     }
   }
+  function string(x,hz,palm,bridge,random,gain,lag){
+    // A pick displaces a string in a fractional delay line. A moving read head
+    // models the initial pitch bend; the bridge damps higher partials first.
+    const period=rate/hz-.33,n=Math.ceil(period)+8,line=new Float32Array(n);
+    const pick=.115+.024*random(),start=Math.floor(rate*lag);
+    let lo=0;
+    for(let i=0;i<n;i++){
+      const u=i/period;
+      lo+=.54*(random()-lo);
+      line[i]=(u<pick?u/pick:(1-u)/(1-pick))-.5+.82*(lo-.5)
+    }
+    let prev=0,bend=palm?.036:.021,vol=gain;
+    for(let i=start,p=0;i<x.length;i++){
+      const pos=p+n-period*(1-bend),j=pos|0,f=pos-j;
+      const wave=(1-f)*line[j%n]+f*line[(j+1)%n];
+      const smooth=wave*.67+prev*.33;
+      line[p]=smooth*bridge;prev=wave;
+      x[i]+=vol*wave;
+      bend*=.9986;vol*=palm?.99931:.99997;
+      if(++p===n)p=0
+    }
+  }
+  function guitar(x,style,ch,rng){
+    const muted=style!=='open',dead=style==='dead',bassline=style==='sub';
+    const base=61.7354*(ch?1.003:.997)*(bassline?.5:1);
+    const lag=ch?.007:0;
+    if(bassline){
+      string(x,base,false,.978,rng,.68,0);
+      resonator(x,base,.35,.57);resonator(x,base*2,.64,.45);
+      resonator(x,base*3,.41,.38,.8);resonator(x,base*4,.26,.29,.4)
+    }else{
+      const k=dead?.43:muted?.861:.988;
+      string(x,base,muted,k,rng,1,lag);
+      string(x,base*1.499,muted,k,rng,muted?.55:.78,lag+.002);
+      string(x,base*2.003,muted,k,rng,muted?.23:.47,lag+.005);
+    }
+    let low=0,hp=0,body=0,edge=0,out=0,rolloff=0,pick=.43;
+    const start=lag*rate|0;
+    for(let i=start;i<x.length;i++){
+      // Pre-emphasis, amp overload, then a resonant cabinet with a dark top.
+      const raw=x[i]+(rng()-.5)*pick;pick*=.989;
+      low+=.041*(raw-low);
+      const input=bassline?raw*1.72:(raw-.79*low)*(dead?8:11.5);
+      const clip=input/(1+Math.abs(input));
+      hp+=(bassline?.008:.039)*(clip-hp);
+      const mid=clip-hp;
+      body+=.083*(mid-body);
+      edge+=.29*(mid-edge);
+      const bite=bassline?.31:muted?.57:1.04;
+      out+=(bassline?.19:.65)*(mid+bite*(mid-edge)+(bassline?.38:-.09)*body-out);
+      rolloff+=(bassline?.11:.61)*(out-rolloff);
+      x[i]=rolloff
+    }
+  }
+  function kit(x,style,rng){
+    const snare=style==='snare',tom=style==='tom',hat=style==='hat';
+    if(style==='kick'||snare||tom){
+      const f=tom?108:snare?177:48;
+      const rateDown=snare?.9955:.9974;
+      let phase=0,attack=snare?89:tom?128:187,bend=tom?48:snare?51:31;
+      let skin=.98,wire=snare?.97:tom?.29:.37,low=0,ring=0;
+      for(let i=0;i<x.length;i++){
+        phase+=tau*(f+attack+bend)/rate;attack*=rateDown;bend*=.99913;
+        const noise=rng()*2-1;
+        low+=.42*(noise-low);ring+=.103*(low-ring);
+        const drum=skin*(Math.sin(phase)+.28*Math.sin(phase*1.89)+.18*Math.sin(phase*3.13));
+        const grit=wire*(snare?.51*noise+.49*low-ring:noise-.8*low-.2*ring);
+        const v=drum*.91+grit;
+        x[i]=v/(.65+Math.abs(v));
+        skin*=snare?.99912:tom?.99956:.99934;
+        wire*=snare?.99945:tom?.998:.996;
+      }
+      if(!snare&&!tom){
+        resonator(x,2741,.43,.005);resonator(x,1328,.21,.012)
+      }
+      if(snare){
+        resonator(x,368,.20,.071);resonator(x,644,.088,.09);
+        resonator(x,250,.13,.14)
+      }
+    }else if(hat||style==='plate'){
+      // Inharmonic cymbal modes and a high-passed, vibrating wire bed.
+      for(let j=0;j<20;j++)resonator(x,2550+5110*rng(),.09,
+        (.55+rng()*.52)*(hat?.045:.44),rng()*tau);
+      let low=0,air=1;
+      for(let i=0;i<x.length;i++){
+        const w=rng()*2-1;low+=.67*(w-low);
+        x[i]+=air*(w-low)*1.76;air*=hat?.99911:.99988
+      }
+    }else if(style==='iron'){
+      [1,1.447,1.98,2.32,2.995,3.892,4.84,5.74,7.23,9.12,12.79,18.3,25.9]
+        .forEach((ratio,i)=>resonator(x,226*ratio,[.64,.15,.46,.22][i%4]/(1+.15*i),1.2/(1+.24*i),rng()*tau))
+    }
+  }
+  function strings(x,ch,rng){
+    const f=110*(ch?1.005:.995);
+    for(let j=1;j<=16;j++){
+      const resonance=(j===5||j===6||j===11)?2.55:1;
+      resonator(x,f*j*(1+.000018*j*j),.65*resonance/j,6.1,rng()*tau);
+      resonator(x,f*j+.9+rng(),.26/j,5.3,rng()*tau)
+    }
+    let bow=0,body=0,motion=0;
+    for(let i=0;i<x.length;i++){
+      const w=rng()-.5;bow+=.25*(w-bow);body+=.059*(bow-body);
+      motion+=.00091*(w-motion);
+      x[i]=(x[i]+(bow-body)*.32)*(1+.9*body+motion*9)
+    }
+  }
+  function instrument(name){
+    if(bank.has(name))return bank.get(name);
+    const stereo=['palm','open','dead','bow'].includes(name);
+    const buf=ctx.createBuffer(stereo?2:1,Math.floor(rate*lengths[name]),rate);
+    let seed=470639,peak=.001;
+    const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+    for(let ch=0;ch<buf.numberOfChannels;ch++){
+      const x=buf.getChannelData(ch);
+      if(name==='bow')strings(x,ch,random);
+      else if(stereo||name==='sub')guitar(x,name,ch,random);
+      else kit(x,name,random);
+      // A printed early room reflection, no open-ended feedback nodes.
+      const tap=(rate*(ch?.027:.019))|0,send=name==='sub'?0:name==='bow'?.25:.102;
+      for(let i=tap;i<x.length;i++)x[i]+=send*x[i-tap];
+      for(let i=0;i<x.length;i++)peak=Math.max(peak,Math.abs(x[i]))
+    }
+    for(let ch=0;ch<buf.numberOfChannels;ch++){
+      const x=buf.getChannelData(ch);
+      for(let i=0;i<x.length;i++)x[i]*=Math.min(1,i/14,(x.length-i)/122)/peak;
+    }
+    bank.set(name,buf);return buf
+  }
+  function sample(name,t,level,speed=1,length=5,pan=0,attack=.00065,slide=1){
+    const src=ctx.createBufferSource(),g=ctx.createGain(),v=g.gain;
+    src.buffer=instrument(name);
+    const d=Math.min(length,src.buffer.duration/speed);
+    src.playbackRate.setValueAtTime(speed,t);
+    if(slide!==1)src.playbackRate.exponentialRampToValueAtTime(speed*slide,t+d*.91);
+    const head=Math.min(d*.34,attack),tail=Math.min(d*.3,name==='bow'?.68:.039);
+    v.value=0;v.setValueAtTime(0,t);
+    v.linearRampToValueAtTime(level,t+head);
+    v.setValueAtTime(level,t+d-tail);
+    v.linearRampToValueAtTime(0,t+d);
+    if(pan&&ctx.createStereoPanner){
+      const p=ctx.createStereoPanner();p.pan.value=pan;src.connect(p);p.connect(g)
+    }else src.connect(g);
+    g.connect(bed);live.set(src,{bus:bed,g});
+    src.onended=()=>{live.delete(src);src.disconnect();g.disconnect()};
+    src.start(t);src.stop(t+d+.002)
+  }
+
+  // "Тихий цех" (menu) and "Перед воротами" (selection). The bowed pair
+  // drifts against a sustained pedal. An iron bell returns as a distant echo.
+  const mist=[0,-1,0,3,-4,-1,0,-5,0,3,7,5,-4,0,-1,-5];
+  const shift=semitones=>2**(semitones/12);
+  function lobby(t,bar,s,step){
+    const select=mode==='select', n=mist[(bar+(select?7:0))%mist.length];
+    const f=55*shift(n), phrase=bar%4;
+    if(!s){
+      sample('bow',t,.276,shift(n-5),step*22,0,.65);
+      tone(bed,t,'sine',55,54.8,step*20,.24,.34,.68);
+      tone(bed,t+.07,pad,2*f,1.982*f,step*18,.108,.54,.42,.18,['lowpass',720,290,.5]);
+      tone(bed,t+.164,'sine',f*3.018,f*2.998,step*17,.092,.72,.44,-.38);
+      if(!phrase){
+        sample('iron',t,.211,.49,4.6,-.38,.023);
+        sample('iron',t+step*3,.087,.494,3.8,.51,.22)
+      }
+    }
+    if(s===9){
+      sample('bow',t,.091,shift(n+(phrase===2?3:7)),step*12,0,.53);
+      hiss(bed,t,.96,.157,267,1890,.51,.38,phrase%2?-.62:.62)
+    }
+    if((s===13&&phrase===1)||(s===6&&phrase===3)){
+      const k=shift(n)/1.34;
+      sample('iron',t,.132,k,2.4,.51,.018);
+      sample('iron',t+step*3,.058,k*.988,2.5,-.7,.12)
+    }
+    if(select){
+      if([0,3,6,10,12].includes(s)){
+        const downbeat=s===0||s===10;
+        sample('tom',t,downbeat?.36:.19,downbeat?.65:.9,.45,downbeat?-.16:.18);
+        if(downbeat)sample('kick',t,.31,.89);
+        if(s===6||s===12)sample('dead',t+.013,.23,shift(n-3),.15)
+      }
+      if(!(s%2))sample('hat',t,.054,.78,.10,.46);
+      if(phrase===3&&s===14)sample('plate',t,.116,.64,.59,-.34,.17)
+    }else if(s===0||s===11&&phrase%2){
+      sample('tom',t,.235,.52,.9,-.15);
+      sample('tom',t+.131,.081,.66,.72,.38);
+      hiss(bed,t+.01,.87,.159,760,167,.62,.13,-.29)
+    }
+  }
+
+  // "Печи" and "Сердце бездны": one character per sixteenth.
+  // x = palm mute, z = dead rake, . = sustain, 0…A = power chord offset.
+  const patterns=[
+    '0..x x.x. 1..x x.3.', 'x.xx 0..z x.x. 6.5.',
+    '0..x x.x. 1..x 3.x.', 'x.zx 0... 6.5. 3.1.',
+    'x.x. xx3. x.x. 5.6.', 'x.x. xx3. 1... 1.zx',
+    'x.x. xx3. x.x. 6.5.', '3... 6.5. 1... z.z.',
+    '0... ...x 8... .x.x', '5... .x.x 6.5. 3...',
+    '0... ...x A... ..xx', '8... 6... 5... .z1.',
+    'x..x ..x. x..x ..x.', 'x..x ..x. 1... .z.x',
+    'x..x ..x. x..x ..xx','6... 5... 1.z. ....'
+  ].map(p=>p.replaceAll(' ',''));
+  const abyss=[
+    '0... ..1. ..0. .x..','...x ..x. 6... 5.1.',
+    '0... ..1. ..0. .x.x','z.x. x... 3.1. .1..',
+    '0..z .x.. x..z .x..','6..z .x.. 1... 1.x.',
+    '0..z .x.. x..z .x..','5... ..6. ..5. 1...',
+    'x.xx ..x. 1.xx ..x.','5.xx ..x. 6... .z..',
+    'x.xx ..x. 1.xx ..x.','8... 6... 5.3. 1...',
+    '0... ..0. ..0. ..x.', '1... ..1. ..1. ..x.',
+    '3... ..3. ..3. ..x.', '6... 5... 1... ....'
+  ].map(p=>p.replaceAll(' ',''));
+  const form=[0,1,2,3,0,1,4,7,8,9,10,11,4,5,6,7,12,13,14,15,12,13,14,3,8,9,10,11,0,5,2,7];
+  function band(t,bar,s,step){
+    const boss=mode==='boss',part=form[bar%form.length];
+    const riff=(boss?abyss:patterns)[part];
+    const root=boss?-2:1, high=heat>.56, critical=heat>.78;
+    const breakbeat=part>=12, half=boss?part<8||breakbeat:breakbeat;
+    const fill=bar%4===3, turn=bar%8===7;
+    const ch=riff[s],muted=ch==='x',rake=ch==='z';
+    const dt=(s%2)*.003;
+    const hard=ch!=='.'&&!muted&&!rake;
+    if(ch!=='.'){
+      const semitone=hard?parseInt(ch,16):0;
+      const speed=shift(root+semitone);
+      let count=1;
+      while(s+count<16&&riff[s+count]==='.')count++;
+      const length=step*(count-.044),gliss=(s>=12&&fill&&hard&&count>=3)?.79:1;
+      const level=(hard?.48:muted?.435:.233)+heat*.04;
+      sample(hard?'open':muted?'palm':'dead',t+dt,level,
+        speed*(s%3===0?1.002:.998),length,0,.0007,gliss);
+      if(!rake){
+        sample('sub',t+.003,hard?.48:.418,speed,muted?Math.min(length,.18):length,0,.001,gliss);
+        if(hard&&count>=5){
+          sample('bow',t+.015,.151,shift(root+semitone+4),step*(count+5),0,.22)
+        }
+      }
+      if(hard&&(s===0&&bar%2===0||s===8&&part===3)){
+        sample('plate',t,.249,boss?.83:1.04,1.5,bar%4?-.36:.34)
+      }
+    }
+    // A half-time downbeat opens into double-kick as either fighter weakens.
+    const back=half?s===8:s===4||s===12;
+    const pedal=critical&&s%2===1&&s!==15||high&&s===14;
+    if(!s||(!back&&(hard||muted||pedal)&&(!half||ch!=='.'||s>8))){
+      sample('kick',t+dt*.37,s%4===0?.85:ch!=='.'?.713:.54,
+        (boss?.924:1.028)*(s%2?.978:1.015))
+    }
+    if(back||fill&&s===15||high&&s===7&&bar%2===0){
+      sample('snare',t+.006,back?.658:turn?.47:.291,boss?.902:1.014,.5,-.08);
+      if(back&&!high)sample('snare',t+.039,.117,.79,.41,.42,.012)
+    }
+    if(!(s%(half&&!high?4:2))||critical&&fill&&s>11){
+      const open=s===14||s===6&&bar%2===1;
+      sample(open?'plate':'hat',t+.008,(s%4===0?.099:.151)+heat*.022,
+        open?1.536:s%4?.94:1.085,open?.26:.12,s%4?.3:-.12)
+    }
+    if(fill&&(turn?s>=12:s>=13&&s%2===1)){
+      sample('tom',t+.007,.49,(16-s)*.16+.554,.38,(s-13.5)*.32)
+    }
+    if(!s&&boss&&bar%2===0){
+      sample('iron',t,.326,.391,4.3,.19);
+      sample('bow',t,.258,shift(-5+(part===14?3:0)),step*21,0,.49);
+      tone(bed,t+.08,pad,110,109,step*24,.21,.49,.64,-.21,['lowpass',480,340,.71])
+    }
+    if(critical&&(s===3||s===11)){
+      sample('iron',t,.12,boss?.68:1.16,.47,s===3?.6:-.6)
+    }
+    if(turn&&s===8)sample('plate',t,.215,.87,step*8,-.25,step*2.55)
+  }
+  function cadence(t){
+    sample('iron',t,.52,.374,2.44,-.19);
+    sample('open',t,.53,.73,1.75,0,.001,.54);
+    sample('tom',t,.67,.61);
+    sample('kick',t,.93,.87);
+    sample('plate',t+.02,.251,.57,1.19,.39);
+    tone(bed,t,'sine',83,31,1.16,.61,.006,.24)
+  }
+  const bpm={menu:72,select:103,fight:146,boss:117,finish:80};
+  const battle=()=>battleName(mode);
+  const unit=n=>Number.isFinite(n)?Math.max(0,Math.min(1,n)):0;
+  let amount=.65,heat=0,lastTrack='',spoken=null;
   function schedule() {
-    if (!active() || mode==='silence' || ctx.state!=='running') return;
-    const now = ctx.currentTime, step = 15/(mode==='fight'?122:93);
-    if (next<now) next = now+.018;
-    while (next<now+.15) { beat(next,tick++,step); next += step; }
+    if(!active()||!amount||mode==='silence'||mode==='finish'||ctx.state!=='running')return;
+    const step=15/bpm[mode],now=ctx.currentTime;
+    if(next<now)next=now+.018;
+    while(next<now+.22){
+      const s=tick%16,bar=Math.floor(tick/16);
+      if(battle())band(next,bar,s,step);else lobby(next,bar,s,step);
+      next+=step;tick++
+    }
   }
   function disarm() {
-    if (timer !== null) clearInterval(timer);
-    timer = null;
+    if(timer!==null)clearInterval(timer);
+    timer=null
   }
-  function arm() {
-    if (!active() || timer!==null || mode==='silence' || ctx.state!=='running') return;
-    bed.gain.setTargetAtTime(mode==='fight' ? .26 : .215,ctx.currentTime,.028);
-    next = ctx.currentTime+.035;
-    schedule(); timer = setInterval(schedule,55);
+  function mix(){
+    if(!bed)return;
+    const level=amount*(mode==='menu'?.665:mode==='select'?.552:.458);
+    bed.gain.setTargetAtTime(level,ctx.currentTime,.028)
   }
-  function music(name) {
-    const m = name==='menu' || name==='fight' ? name : 'silence';
-    if (mode===m) return;
-    disarm(); cut(bed,.10); mode=m; tick=0; arm();
+  function arm(){
+    if(!active()||timer!==null||!amount||mode==='silence'||ctx.state!=='running')return;
+    mix();
+    if(mode==='finish'){
+      if(!tick){tick=1;cadence(ctx.currentTime+.02)}
+      return
+    }
+    // Let the first tap propagate before building the selected cue. This also
+    // avoids building the menu bank just to throw it away on the Play tap.
+    next=ctx.currentTime+.132;
+    timer=setInterval(schedule,47)
   }
+  function music(name){
+    const m=Object.hasOwn(bpm,name)?name:'silence';
+    if(m==='silence'||m==='menu'||m==='select')stopSpeech();
+    if(mode===m)return;
+    disarm();cut(bed,m==='silence'?.052:.14);
+    if(mode!=='silence')lastTrack=mode;
+    // The turn after a freeze-frame returns on the next beat of the same riff.
+    tick=mode==='silence'&&m===lastTrack&&battleName(m)?4*Math.ceil(tick/4):0;
+    mode=m;arm()
+  }
+  function battleName(name){return name==='fight'||name==='boss'}
+  function volume(value){
+    const old=amount;amount=unit(value);
+    if(amount===old)return;
+    mix();
+    if(!amount){disarm();cut(bed,.035)}
+    else if(!old)arm()
+  }
+  function tension(value){heat=unit(value)}
 
   // Keep the music's tempo while making room for the first 40–100 ms of a hit.
   function accent(t,level,duration) {
-    if (mode!=='fight') return;
+    if (!battle()) return;
     const g=duck.gain;
     g.cancelScheduledValues(t);
     g.setTargetAtTime(level,t,.003);
@@ -231,6 +497,31 @@
       ping(gap*i+.113,a,len*.9,v*.36);
     });
     switch (name) {
+      case 'throw':
+        accent(t,.42,.134);
+        air(0,.224,.36,440,1870,.83,.03,-.31);
+        ping(.046,126,.23,.39,bass,.39,.002,.22,.09);
+        crush(.165,.99);air(.197,.34,.26,1030,210,1.13,.052,.25);
+        break;
+      case 'clash':
+        accent(t,.31,.095);
+        air(0,.075,.677,6730,1760,.68);
+        ping(0,193,.117,.423,'triangle',.49);
+        [441,832,1512,2467].forEach((a,i)=>ping(i*.009,a,.52-i*.046,.16/(1+i*.36),
+          'sine',1-.02*i,.001,.04,i%2?-.4:.4));
+        break;
+      case 'rage':
+        accent(t,.47,.23);
+        grunt(.027,.421,94);
+        ping(.006,67,.63,.36,bass,1.66,.08,.56);
+        ping(.03,69,.81,.25,pad,1.69,.13,.69,.32);
+        air(.04,.69,.27,290,2010,.67,.156,-.33);break;
+      case 'technique':
+        accent(t,.54,.128);
+        air(.007,.29,.385,585,5180,1.6,.083,.15);
+        ping(.015,174,.302,.195,lead,1.86,.008,.24,-.18);
+        ping(.064,94,.32,.282,'sine',.59);
+        chime(.093,384,.143,.43);break;
       case 'charge':
         // Charge shimmer has an upward contour unlike the impact cue.
         [1,1.5,2].forEach((m,i)=>{
@@ -242,10 +533,11 @@
         // The shutter follows the hit. Leave a breath before the .38 fracture frame.
         air(.035,.073,.38,7400,2100,1.4,.001);
         ping(.062,1690,.057,.12,'triangle',.37,.001);
-        for (const q of [.106,.224,.492,.584]) {
-          const pulse=q===.106||q===.492?1:.64;
-          ping(q,131,.152,.35*pulse,'sine',.43,.006,.24);
-          ping(q,268,.095,.135*pulse,'triangle',.43,.006,.14);
+        for (const q of [.072,.211,.535,.675]) {
+          const pulse=q===.072||q===.535?1:.63;
+          ping(q,112,.173,.43*pulse,'sine',.48,.008,.22);
+          ping(q,231,.12,.17*pulse,'triangle',.46,.008,.16);
+          air(q,.116,.14*pulse,317,86,1.18,.005);
         }
         ping(.094,238,.725,.087,pad,3.54,.18,.84,-.16);
         ping(.124,242,.688,.073,'sine',3.56,.18,.82,.16);
@@ -456,6 +748,33 @@
     }
   }
 
+  // Use only Russian voices marked as resident on the device. When speech is
+  // missing or blocked by iOS, the same caption is backed by a fighter growl.
+  function stopSpeech(){
+    if(!spoken)return;
+    const u=spoken;spoken=null;
+    u.onend=u.onerror=null;
+    try{globalThis.speechSynthesis?.cancel()}catch{}
+  }
+  function say(id,line){
+    if(!active()||!line)return false;
+    const fallback=()=>id===-1?play('round'):character(id,'intro');
+    stopSpeech();
+    try{
+      const engine=globalThis.speechSynthesis;
+      const voices=engine?.getVoices().filter(v=>v.localService&&/^ru\b/i.test(v.lang))||[];
+      if(!voices.length||engine.speaking||engine.pending){fallback();return false}
+      const u=new SpeechSynthesisUtterance(String(line));
+      u.voice=voices[(id+1)%voices.length];u.lang=u.voice.lang;
+      u.pitch=id<0?.65:Math.min(1.22,.42+(masks[id]?.[0]||94)/280);
+      u.rate=Math.min(1.48,1.02+Math.max(0,u.text.length-15)*.024);
+      u.volume=.84;
+      u.onend=()=>{if(spoken===u)spoken=null};
+      u.onerror=()=>{if(spoken===u){spoken=null;if(active())fallback()}};
+      spoken=u;engine.speak(u);return true
+    }catch{spoken=null;fallback();return false}
+  }
+
   function sync(force=false) {
     if (!started) return;
     try {
@@ -465,7 +784,7 @@
         if (force || ctx.state!=='running') ctx.resume().then(arm).catch(()=>{});
         arm();
       } else if (ctx) {
-        disarm(); cut(null,.001); recent.clear();
+        stopSpeech();disarm(); cut(null,.001); recent.clear();
         ctx.suspend().catch(()=>{});
       }
     } catch (_) { disarm(); }
@@ -474,6 +793,6 @@
     start() { started=true; sync(); },
     setEnabled(on) { if (enabled!==!!on) { enabled=!!on; sync(true); } },
     suspend(on) { if (paused!==!!on) { paused=!!on; sync(true); } },
-    music, play, stopFilm, voice:character
+    music, volume, tension, play, stopFilm, say, voice:character
   };
 })();

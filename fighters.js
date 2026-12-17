@@ -27,6 +27,7 @@ function boneFrame(a,b,length,w=1){
 const px=new Float64Array(80),py=new Float64Array(80),hits=new Float64Array(80);
 let top,bottom,left,right;
 function p(c,...v){
+ if(dye)c=dye.get(c)??c;
  const n=v.length/2, A=M[0],B=M[1],C=M[2],D=M[3],E=M[4]+X,F=M[5]+Y;
  let lo=H,hi=0;
  for(let i=0;i<n;++i){const x=v[2*i],y=v[2*i+1];px[i]=x*A+y*B+E;let dy=py[i]=x*C+y*D+F;if(dy<lo)lo=dy;if(dy>hi)hi=dy}
@@ -87,6 +88,92 @@ const variants=[
  rig(slick,slick,aqua,1.07,1.01,1.06,.99,3,.13,2.9)
 ];
 let V,unit,time;
+// Alternate materials are mapped at the polygon level, before rasterization.
+// Only colours belonging to a costume change. Outlines, blood and hit sparks
+// retain their contrast. Face inks are registered separately below.
+const Costume=Object.freeze({
+ names:Object.freeze(['Янтарный суд','Бирюзовый мор','Красный код','Могильный иней','Аметист','Белое пламя','Кровавый лёд','Солярис','Полярная ночь','Медная патина','Лунный шёлк','Чёрное солнце']),
+ weapons:Object.freeze(['Секира',null,'Плазменные лезвия','Тесак',null,null,'Ледяной серп',null,null,'Боевой молот','Веер игл',null])
+});
+const dyes=variants.map(()=>new Map());
+let dye=null;
+function material(id,source,target){
+ for(let i=0;i<source.length;i++)dyes[id].set(source[i],target[round(i*(target.length-1)/(source.length-1))])
+}
+const moon=pal(0x17142c,0x353156,0x5b6187,0xa0acd1,0xd1ebff,0xfffffb);
+const amber=pal(0x180f20,0x533023,0x9d4c16,0xea8217,0xffcb38,0xfff0ac);
+const venom=pal(0x061124,0x073340,0x0e6466,0x12a79c,0x50ffe4,0xdefff8);
+const ruby=pal(0x210e1d,0x551325,0x9e152d,0xe72036,0xff6653,0xffefb5);
+const plasma=pal(0x211337,0x431b69,0x7839a6,0xb26de3,0xe0b0ff,0xfff7ff);
+const polar=pal(0x12162c,0x28365b,0x36538d,0x4888b7,0x89dcfc,0xe8feff);
+const whiteFire=pal(0x101338,0x18477d,0x127cba,0x60deff,0xf5ffff,0xffffff);
+const giltEdge=[amber,venom,ruby,whiteFire,plasma,whiteFire,ruby,amber,whiteFire,venom,moon,amber];
+[
+ [[steel,brass],[crimson,amber],[wine,amber],[basalt,navy],[ash,steel]],
+ [[night,slick],[plum,venom],[basalt,raven]],
+ [[tech,ruby],[steel,basalt]],
+ [[decay,moon],[wool,polar],[leather,navy],[ember,whiteFire],[wine,ice]],
+ [[raven,night],[rot,plasma],[brass,moon]],
+ [[char,navy],[ember,whiteFire]],
+ [[ice,ruby],[frost,ember],[navy,basalt]],
+ [[smoke,amber],[night,char],[plum,brass]],
+ [[fur,moon],[wool,whiteFire],[ember,polar],[leather,navy]],
+ [[brass,venom],[wine,leather],[crimson,ember],[basalt,char]],
+ [[wine,moon],[pearl,navy],[brass,ice]],
+ [[slick,basalt],[aqua,amber],[brass,ember]]
+].forEach((list,id)=>list.forEach(([source,target])=>material(id,source,target)));
+
+// Different profiles for the second outfits as well as different colours.
+function insignia(m,wind){
+ at(m);
+ const q=giltEdge[unit];
+ switch(unit){
+ case 0: // gilded judicial scales
+   p(ink,-14,-35,-42,-56,-29,-43,-52,-45,-31,-35,-38,-30,-24,-26);
+   p(q[2],-15,-36,-37,-51,-25,-40,-45,-43,-27,-34,-35,-31,-21,-29);
+   p(q[4],-18,-36,-35,-49,-27,-39,-44,-43,-27,-35,-31,-31);
+   break;
+ case 1:
+   for(let j=0;j<3;j++)spike(-18,-31+j*6,-52+j*4,-63+j*16,6,q);
+   break;
+ case 2:
+   for(let j=0;j<3;j++){
+    const x=-26-j*3,y=-38+j*12;
+    p(ink,x+12,y+7,x-18,y-5,x-16,y-11,x+12,y-8);
+    p(steel[3],x+8,y+3,x-16,y-6,x-13,y-9,x+5,y-7);
+    rect(q[4],x-12,y-7,13,2);rect(q[5],x-12,y-7,3,1)
+   }
+   break;
+ case 3:
+   tuft(-18,-45,29,18,moon);tuft(-24,-27,25,11,moon);
+   spike(-27,-41,-35,-62,5,q);spike(-31,-39,-46,-52,5,q);break;
+ case 4:
+   for(let j=0;j<3;j++)jewel(-37-j*6,-60+17*j+wind,6,9,q);
+   break;
+ case 5:
+   for(let j=0;j<3;j++)blaze(-31-j*5,-43+j*14,31-j*4,j,q);
+   break;
+ case 6:
+   spike(-16,-28,-36,-79,10,q);spike(-23,-24,-55,-58,9,q);spike(-23,-17,-52,-29,7,q);break;
+ case 7: case 11:
+   for(let j=0;j<8;j++){
+    const a=PI*(.62+.137*j)+wind*.024;
+    const x=cos(a),y=sin(a),h=j%2?34:27;
+    spike(6+18*x,-62+18*y,6+h*x,-62+h*y,4,q)
+   }
+   break;
+ case 8:
+   for(let j=0;j<4;j++)tuft(-21-j*4,-49+j*8,17,14,q);
+   break;
+ case 9:
+   for(let j=0;j<3;j++)spike(-19,-38+j*6,-36-j*7,-77+j*19,8,q);
+   break;
+ case 10:
+   for(let j=0;j<4;j++)spike(-12,-47+j*6,-30-j*8,-76+j*13,7,q);
+   p(q[3],-14,-39,-38,-20,-62+wind,-22,-48,-16,-30,-13,-50+wind,-4,-34,-19);
+   break;
+ }
+}
 function jewel(x,y,w,h,q){
  p(ink,x-w-1,y,x,y-h-1,x+w+1,y,x,y+h+1);
  p(q[2],x-w,y,x,y-h,x+w,y,x,y+h);
@@ -117,6 +204,38 @@ function tuft(x,y,h,w,q){
  p(q[2],x-w+2,y-2,x-w,y+h*.65,x-3,y+h*.33,x-1,y+h*.88,x+3,y+h*.19,x+w-2,y+h*.55,x+w*.6,y-1);
  p(q[3],x-w+2,y-1,x-w+1,y+4,x-2,y+1,x-1,y+h*.56,x+1,y+1,x+w-3,y+3,x+w-2,y-2);
  p(q[4],x-w+2,y+3,x-w+2,y,x-2,y-1,x-6,y+1)
+}
+const bruise=pal(0x240f24,0x542145,0x722541,0xab424c,0xfe755f);
+function battered(armor,hp,x,y){
+ if(hp>75)return;
+ if(armor){
+   p(ink,x-8,y-7,x+2,y-2,x-1,y+1,x+6,y+6,x-5,y+1,x-2,y-2);
+   p(silver,x-5,y-6,x+2,y-2,x+3,y,x+1,y-1);
+   if(hp>50)return;
+   p(ink,x-10,y+8,x-5,y+1,x-7,y-3,x+1,y-5,x+6,y-2,x+8,y+5,x+3,y+3,x-3,y+5,x-8,y+5);
+   p(V.s[1],x-5,y-1,x+1,y-4,x+5,y-2,x+4,y+2,x-1,y+3,x-3,y+1);
+   p(blood,x-4,y,x+2,y-1,x+3,y+3,x-2,y+5,x,y+2);
+   p(V.q[4],x-10,y+9,x-4,y+4,x+3,y+3,x-3,y+6);
+   if(hp<=25){
+     p(ink,x-1,y-3,x+10,y-9,x+5,y,x+11,y+2,x+6,y+8,x-1,y+6,x+2,y+2);
+     p(V.s[2],x+1,y-2,x+6,y-5,x+4,y+1,x+8,y+3,x+6,y+6,x+2,y+4);
+     p(red,x+1,y+2,x+6,y-4,x+3,y+2,x+3,y+6);
+     p(V.q[4],x+5,y,x+8,y-8,x+11,y-9,x+9,y-7);
+     rect(blood,x+3,y+4,2,7)
+   }
+ }else{
+   p(bruise[1],x-7,y-2,x-1,y-4,x+4,y-2,x+6,y+2,x-2,y+5,x-5,y+4);
+   p(bruise[3],x-5,y,x+1,y-3,x+5,y,x+3,y+1,x-1,y-1);
+   rect(bruise[4],x-2,y-2,2,1);
+   if(hp>50)return;
+   p(ink,x-9,y+8,x+5,y-6,x+3,y-2,x+10,y-5,x+2,y+4,x-2,y+3);
+   p(blood,x-8,y+6,x+3,y-2,x+1,y,x+7,y-2,x+1,y+4,x,y+9,x-3,y+2);
+   p(red,x-4,y+3,x+2,y-1,x-1,y+3,x-1,y+7);
+   if(hp<=25){
+     p(blood,x-7,y-4,x-3,y-6,x-4,y-2,x+7,y+6,x+6,y+12,x+3,y+5);
+     rect(red,x+4,y+3,1,6);rect(blood,x-6,y-4,2,2)
+   }
+ }
 }
 
 function boot(a,angle,near,v){
@@ -204,7 +323,7 @@ function leg(hip,knee,ankle,ang,near,v){
  }
 }
 
-function rear(m,wind){
+function rear(m,wind,hp){
  const {s,q,r}=V, i=unit;
  at(m);
  if(i===0||i===1||i===4||i===6||i===7||i===9||i===10){
@@ -217,6 +336,11 @@ function rear(m,wind){
    p(f[3],-26,-33,-29,-5,-24,-10,-27,8,-41,drop-18,-31,drop-24,-44+flap,drop-11,-33,11,-39,8,-32,-7);
    p(f[3],-18,-40,-20,-21,-14,-10,-18,1,-20,-11,-25,-15);
    p(r[3],-21,-34,-32,-7,-43,9,-37,6,-55+flap,drop-7,-39,11,-48,14,-36,-8);
+   if(hp<=50){
+     // Open the hem back to the transparent stage before drawing the limbs.
+     p(0,-60,drop-15,-44,drop-17,-41,drop-24,-38,drop-21,-28,drop-29,-41,drop-10,-49,drop-6,-56,drop+6);
+     if(hp<=25)p(0,-43,drop+3,-24,drop-18,-19,drop-29,-19,drop-13,-30,drop+5)
+   }
    if(i===7||i===4){
      for(let k=0;k<3;k++){
        const y=k*9+17,w=wind*(k-1);
@@ -338,7 +462,7 @@ function body(m,v,hp,wind,prone,pose){
    p(wool[4],-5,-38,15,-38,14,-30,4,-25,11,-31,-3,-29);
    p(wool[4],10,-16,14,-20,18,h-8,13,h-6,11,-7,7,-10,2,-8);
    seam(leather,-12,-5,28,4);
-   if(hp<100||coat){
+   if(hp<100){
      p(wine[2],-12,-39,-7,-37,-5,-33,0,-37,6,-34,3,-29,6,-14,2,-28,-2,-30,-7,-21,-8,-31);
      for(let k=0;k<9;k++)rect(k%2?wine[3]:wine[2],sin(k*3.1)*21+4,-35+(k*7%22),1+k%3,2+k%4);
      if(coat&&hem>.86){p(wine[2],-19,25,-12,10,-11,19,-5,13,1,25,11,23,14,9,16,20,20,17,19,30,7,27,9,31,-12,29);rect(wine[3],6,15,3,5)}
@@ -436,7 +560,14 @@ function body(m,v,hp,wind,prone,pose){
      p(crimson[4],-10,1,-3,-1,-9,9,-25,21);
    }
  }
+ if(hp<=75)battered(i===2||i===6||i===9||i===11,hp,11,-37);
  if(hp<=50)inkCut(10,-36,10);
+ if(hp<=50&&(i===3||i===4||i===7||i===10)){
+   p(ink,-8,-21,-3,-28,-2,-24,8,-30,2,-23,10,-26,5,-18,-5,-16);
+   p(s[2],-5,-21,-2,-24,2,-23,5,-24,1,-20,-6,-18);
+   p(s[4],-3,-26,-1,-24,7,-29,-1,-22);
+   if(hp<=25)p(blood,-5,-20,1,-22,5,-21,4,-16,3,-19,0,-13,-2,-20)
+ }
  if(hp<=25)inkCut(-3,-25,8);
 }
 
@@ -454,6 +585,11 @@ const mask=(()=>{
  const silk=pal(0x271329,0x5a1832,0x8e1333,0xce193b,0xfb3b44,0xff9f74);
  const jade=pal(0x071c2a,0x0b3740,0x14625d,0x39a289,0x65efbd,0xe7ffd5);
  const ivory=pal(0x2a1729,0x64384c,0x9e666b,0xdb9d8b,0xffd8b8,0xfff2d9);
+ material(0,metal,brass);material(1,purple,venom);material(2,cyber,ruby);
+ material(3,flesh,moon);material(4,plague,plasma);material(5,ember,whiteFire);
+ material(6,snow,ruby);material(7,purple,amber);material(8,gilt,moon);
+ material(9,gilt,venom);material(10,silk,moon);material(11,jade,amber);
+ material(11,gilt,amber);
  function seam(x,y,end,n,step,col){
   for(let i=0;i<n;++i){const xx=x+i*step,yy=y+i*end;
    p(I,xx-1.6,yy-2,xx+.4,yy-2,xx+2,yy+2,xx,yy+2);
@@ -793,7 +929,19 @@ const mask=(()=>{
    break;
   }
   }
-  if(hp<65){p(N,1,2,4,2,3,7,2,5);rect(R,2,2,1,3)}
+  if(hp<=75){
+   p(bruise[1],-6,-1,-2,-4,2,-2,1,2,-6,4);
+   p(bruise[3],-5,0,-2,-2,1,0,-3,1)
+  }
+  if(hp<=50){
+   p(I,-5,-13,-1,-8,-2,-5,4,-3,-4,-4,-3,-8);
+   rect(C,-5,-11,2,1);
+   p(N,1,2,4,2,3,7,2,5);rect(R,2,2,1,3)
+  }
+  if(hp<=25){
+   p(N,-8,-2,-4,0,-1,6,-3,10,-4,5,-6,7);
+   p(R,-6,1,-4,3,-4,8,-5,5)
+  }
   if(hp<30){p(N,9,7,11,7,9,16,8,11);rect(R,9,8,1,4)}
  };
 })();
@@ -871,6 +1019,7 @@ function arm(a,b,c,near,v,angle,hp,palm){
     jewel(0,1,11,10,pearl);jewel(1,1,4,5,brass);seam(wine,-10,10,21,4);
     p(wine[2],-10,15,-15,22,-9,20,-5,27,-4,15)
   }
+  if(near)battered(armor,hp,0,1);
   at(boneFrame(b,c,30,-w));
   p(ink,-6,-7,3,-8,10,-1,12,8,9,21,8,28,-8,28,-11,18,-12,9,-10,-1);
   p(s[1],-6,-4,2,-6,8,-1,10,7,7,20,-7,26,-10,10,-8,0);
@@ -902,6 +1051,8 @@ function arm(a,b,c,near,v,angle,hp,palm){
     spike(-7,12,-16,1,5,s);
     if(i===5&&near){blaze(-7,14,10,2,r);blaze(-3,6,10,3,r)}
   }
+  if(hp<=25&&near)battered(armor,hp,0,13);
+  else if(hp<=50&&!near)inkCut(-6,13,12);
   at(frame(c[0],c[1],angle,w*.92,w*.92));
   hand(glove,r,i,palm,near);
 }
@@ -1004,6 +1155,101 @@ function highlight(amount){
   }
  }
 }
+const fury=pal(0x390621,0x781228,0xc41224,0xfb3c18,0xff9f33,0xffef99);
+function rageTrail(m,q,still){
+ at(m);
+ for(let k=0;k<6;k++){
+   const y=-37+k*11,x=-21-k*2.7;
+   const phase=still?.5:(time*1.72+k*.31)%1;
+   const reach=still?19:18+7*sin(time*6+k*2.7);
+   const w=2+5*(1-phase);
+   p(fury[2],x+13,y+11,x-7,y+6,x-5,y+2,x-reach,y-9,x-10,y-7,x-reach*.85,y-23,x-3,y-9,x-2,y-14,x+11,y-1);
+   p(fury[3],x+8,y+7,x-3,y+1,x-reach*.73,y-7,x-6,y-4,x-reach*.63,y-17,x+5,y-5);
+   p(fury[4],x+3,y,x-5,y-3,x-11,y-11,x+4,y-6);
+   rect(fury[4],x-reach-8-phase*12,y-11-phase*22,w*.53,w);
+   rect(q[5],x-reach-8-phase*12,y-11-phase*22,1.5,2)
+ }
+}
+// Grip -> head. Position the grip with the same strike point that feeds
+// the impact emitter, so each weapon lands where the unarmed hand would.
+function wield(id,pose,t,hand,point){
+ const lift=ease((t-.05)/.23)*(1-ease((t-.62)/.28));
+ if(lift<.035)return null;
+ const bend=ease((t-.18)/.25),finish=ease((t-.47)/.15);
+ const side=pose==='kick'||pose==='lowkick';
+ const angle=side?-1.03+.16*finish:pose==='uppercut'?-.45-.54*bend:
+     id===2?-.15-.36*(1-bend):-1.05+1.04*bend+.38*finish;
+ const size=lift*(id===2?1.17:1);
+ const length=side?0:34*size,reach=ease((t-.15)/.18)*(1-ease((t-.58)/.27));
+ const x=point[0]-length*cos(angle),y=point[1]-length*sin(angle);
+ if(!side) {
+   hand[0]=mix(hand[0],x,reach);
+   hand[1]=mix(hand[1],y,reach)
+ }
+ return frame(hand[0],hand[1],angle,size,size)
+}
+function weapon(id,m){
+ if(!m)return;
+ at(m);
+ const q=dye?giltEdge[id]:V.r;
+ if(id!==2&&id!==10){
+   p(ink,-18,-3,26,-4,30,4,-18,4,-21,1);
+   rect(leather[3],-17,-2,42,4);rect(silver,-18,-2,41,1);
+   for(let j=0;j<7;j++)p(ink,-15+j*4,2,-13+j*4,-2,-12+j*4,-2,-13+j*4,2);
+   jewel(-17,0,4,5,q)
+ }
+ if(id===0){ // the crescent axe
+   p(ink,15,-9,21,-8,24,-15,29,-17,27,-26,34,-23,41,-14,44,-4,43,9,38,19,29,25,30,15,20,10,16,6);
+   p(steel[3],18,-7,26,-10,31,-16,30,-23,38,-14,42,-5,41,9,37,17,31,21,32,14,24,7,18,5);
+   p(steel[5],32,-20,39,-13,42,-6,42,7,36,17,31,21,38,9,39,-5);
+   p(steel[1],23,-6,31,-12,37,-4,36,10,31,6,23,4);
+   p(q[3],31,-9,34,-6,35,6,31,2,34,2,32,-4);
+   jewel(22,0,6,8,q)
+ }else if(id===2){ // split energy edge
+   for(let k=-1;k<=1;k+=2){
+     p(ink,2,k*8,12,k*10,41,k*2,34,0,12,0,4,k*2);
+     p(q[3],4,k*7,13,k*8,37,k*2,12,k*2,4,k*3);
+     p(q[5],9,k*6,16,k*6,40,k*2,17,k*4,7,k*4)
+   }
+   rect(steel[2],5,-9,6,18);rect(q[4],7,-8,2,16);rect(q[5],13,-3,7,1);
+   jewel(7,0,4,5,q)
+ }else if(id===3){ // butcher's cleaver
+   p(ink,9,-14,28,-20,37,-15,40,4,35,8,36,13,19,13,18,9,15,12,9,12);
+   p(steel[3],11,-12,29,-18,35,-14,38,3,33,7,34,11,20,11,18,7,14,10,11,10);
+   p(steel[2],11,-12,27,-17,19,-6,23,-7,13,6);
+   p(steel[5],12,6,33,3,36,-11,38,3,33,7,34,11,20,11,18,7,14,10,11,10);
+   rect(ink,28,-13,4,4);rect(silver,29,-12,1,1);
+   p(q[3],20,-11,27,-8,22,-7,24,1,18,-5,22,-5)
+ }else if(id===6){ // pointed glacier sickle
+   p(ink,11,-7,21,-20,32,-24,43,-18,49,-7,49,7,40,19,42,8,36,13,40,-1,33,-7,20,-7,12,4);
+   p(q[3],13,-6,23,-18,32,-21,41,-16,47,-6,47,7,42,15,43,5,39,9,42,-2,34,-9,21,-9,15,0);
+   p(q[5],17,-10,28,-19,37,-18,44,-12,48,3,45,-3,39,-12,30,-15);
+   p(q[2],23,-11,28,-18,31,-11,37,-15,36,-10,41,-5,34,-8);
+   spike(15,-3,12,-16,4,q);jewel(15,-2,5,5,q)
+ }else if(id===9){ // counterweighted maul
+   p(ink,16,-14,20,-20,32,-20,36,-15,40,-15,42,14,36,14,33,18,18,17,13,12);
+   p(brass[3],17,-12,21,-18,31,-18,34,-11,38,-11,39,12,35,12,32,16,19,15,15,11);
+   p(steel[2],19,-11,32,-12,29,12,18,11);
+   p(brass[5],18,-12,22,-17,31,-17,32,-14,22,-14,18,8);
+   rect(steel[3],34,-13,6,26);rect(brass[5],36,-13,2,24);
+   for(let k=-10;k<11;k+=7)rect(ink,36,k,4,2);
+   jewel(25,0,8,10,q)
+ }else if(id===10){ // five needles in a hinged silk fan
+   p(ink,0,0,29,-24,36,-10,33,4,26,21,11,10);
+   p(q[2],2,0,28,-22,35,-10,32,4,26,19,12,10);
+   for(let j=-2;j<=2;j++){
+     const edge=41-abs(j)*4;
+     spike(3,0,edge,j*13,3,brass);
+     p(q[4],13,j*4,edge-8,j*10,20,j*7)
+   }
+   jewel(0,0,5,5,brass)
+ }
+ // Two fingers wrapped over the shaft make the grip legible on a phone.
+ if(id!==2&&id!==10){
+   rect(ink,-5,-5,10,11);rect(V.s[3],-4,-4,8,8);
+   rect(ink,-1,-4,1,8);rect(V.s[5],-4,-4,3,2);rect(V.s[5],0,-4,3,2)
+ }
+}
 function drawFighter(ctx,id,x,y,facing=1,pose='idle',t=0,clock=0,hp=100,info={}){
  if(!buf){
   buf=typeof OffscreenCanvas!=='undefined'?new OffscreenCanvas(W,H):document.createElement('canvas');
@@ -1011,6 +1257,8 @@ function drawFighter(ctx,id,x,y,facing=1,pose='idle',t=0,clock=0,hp=100,info={})
  }
  data.fill(0);left=W;top=H;bottom=right=0;
  V=variants[id]||variants[0];unit=id;time=clock;
+ dye=info.skin===1?dyes[id]:null;
+ if(info.blood===false)hp=100;
  const v=V.fast,cycle=clock*V.pace+(v?1:0),breath=sin(cycle),wind=sin(clock*6)*2+sin(clock*11),chest=cos(cycle);
  const walking=pose==='walk',down=pose==='down'||pose==='headless';
  const gait=info.stride??(info.walk<0?-1:1)*clock*10;
@@ -1122,6 +1370,43 @@ function drawFighter(ctx,id,x,y,facing=1,pose='idle',t=0,clock=0,hp=100,info={})
    fe=tween(fe,[3,-72],hit);fg=tween(fg,[23,-87],hit);
    nk[0]+=thrust*23;fk[0]+=thrust*14;fa[0]+=thrust*16;na[0]+=thrust*17;
    fa[1]-=pre*13;angB=-.39*pre;na[1]-=thrust*5;angA=.41*thrust;
+ }else if(pose==='grab'){
+   const brace=ease(t/.45),pull=ease((t-.42)/.55);
+   const reach=limit((info.gap||68)-18,40,68);
+   dx=10+6*brace-10*pull;dy+=7+10*pull;lean=.23-.35*pull;
+   tilt=-.16+.18*pull;
+   nk=[-17,-27];fk=[47,-31];na=[-32,-11];fa=[42,-11];
+   ng=[reach+1,-85+8*pull];ne=[21,-63+3*pull];nr=1.45;palm=true;
+   fg=[reach+8,-103+9*pull];fe=[32,-84+5*pull];fr=1.65;
+ }else if(pose==='held'){
+   const tug=ease((t-.41)/.57);
+   dx=-4;dy+=8+tug*5;tilt=-.25+.35*tug;lean=.04+tug*.11;
+   ng=[34,-86+6*tug];ne=[3,-59];nr=1.2;palm=true;
+   fg=[47,-73+5*tug];fe=[29,-58];fr=1.3;
+   nk=[-21,-28];fk=[35,-25];
+ }else if(pose==='toss'){
+   const lift=ease(t/.41),release=ease((t-.44)/.56),drive=1-release;
+   dx=(7+10*lift)*drive;dy+=(17-27*lift)*drive;
+   lean=mix(lean,-.14+.52*lift,drive);tilt=-.2*drive;
+   nk=tween(nk,[-11,-36],drive);na=tween(na,[-21,-13],drive);
+   fk=tween(fk,[40,-31],drive);fa=tween(fa,[42,-11],drive);
+   ng=tween(ng,[44+25*lift,-77-37*lift],drive);
+   ne=tween(ne,[18+12*lift,-60-33*lift],drive);
+   fg=tween(fg,[51+21*lift,-94-38*lift],drive);
+   fe=tween(fe,[32+15*lift,-79-26*lift],drive);
+   nr=mix(nr,1.26,drive);fr=mix(fr,1.19,drive);palm=drive>.45
+ }else if(pose==='thrown'){
+   // The duel supplies the ballistic arc. Rotate the tucked body about
+   // its pelvis and plant the legs before the next actionable frame.
+   const spin=ease(t/.92),tuck=sin(PI*spin),land=sin(PI*clamp((t-.76)/.24));
+   rot=-2*PI*spin;
+   lean=mix(lean,.15,1-spin)+land*.26;tilt=.28*tuck;
+   dy+=8*(1-spin)+14*land;
+   nk=tween(nk,[16,-43],tuck);na=tween(na,[-8,-16],tuck);
+   fk=tween(fk,[33,-74],tuck);fa=tween(fa,[56,-52],tuck);
+   angA=.47*tuck;angB=.86*tuck;
+   ne=tween(ne,[-39,-86],tuck);ng=tween(ng,[-30,-121],tuck);nr+=tuck*.46;
+   fe=tween(fe,[41,-85],tuck);fg=tween(fg,[65,-101],tuck);fr+=tuck*1.41;
  }else if(pose==='block'){
    dy+=9;lean=.11;tilt=.25;ne=[3,-79+dy*.5];ng=[22,-108+dy*.5];nr=.3;
    fe=[34,-79+dy*.5];fg=[36,-110+dy*.5];fr=-.1;fk[0]+=6;nk[0]-=5;
@@ -1185,6 +1470,8 @@ function drawFighter(ctx,id,x,y,facing=1,pose='idle',t=0,clock=0,hp=100,info={})
    ne=tween(ne,[-8,-75],f);ng=tween(ng,[-5,-48],f);nr+=f*2.35;
    fe=tween(fe,[25,-79],f);fg=tween(fg,[27,-51],f);fr+=f*2.5;
  }
+ const armed=point&&Costume.weapons[id]&&(info.technique??pose==='special');
+ const gear=armed?wield(id,pose,t,pose==='punch'||pose==='lowkick'?fg:ng,point):null;
  let hip=-61+dy;
  const bodyM=frame(dx,hip,lean,V.trunk,V.height);
  const nh=map(bodyM,-8,-1),fh=map(bodyM,8,-2);
@@ -1201,13 +1488,18 @@ function drawFighter(ctx,id,x,y,facing=1,pose='idle',t=0,clock=0,hp=100,info={})
   }else ne=tween(ne,joint(ns,ng,31,1),armIK);
  }
  base=frame();
+ if(pose==='thrown')base=mul(frame(0,hip,rot),frame(0,-hip));
  if(down){
   const f=ease(t/.82),bounce=sin(PI*clamp((t-.82)/.18))*3;
   base=mul(frame(0,mix(hip,-19,f*f)-sin(PI*f)*13-bounce,rot),frame(0,-hip));
  }
  if(pose==='head')mask(frame(),id,wind,hp);
  else{
-   if(pose!=='lower'&&!prone)rear(bodyM,wind);
+   if(pose!=='lower'&&!prone){
+     if(info.rage>0&&pose!=='upper')rageTrail(bodyM,V.r,info.reduced);
+     rear(bodyM,wind,hp);
+     if(dye)insignia(bodyM,wind)
+   }
    if(pose!=='upper'){
     if(farFront){leg(nh,nk,na,angA,true,v);leg(fh,fk,fa,angB,false,v)}
     else {leg(fh,fk,fa,angB,false,v);leg(nh,nk,na,angA,true,v)}
@@ -1220,6 +1512,7 @@ function drawFighter(ctx,id,x,y,facing=1,pose='idle',t=0,clock=0,hp=100,info={})
      p(red,-5,-61,0,-58,6,-66,10,-61,7,-54,5,-58,1,-57);
     }else mask(headM,id,wind,hp,prone);
     arm(ns,ne,ng,true,v,nr,hp,palm);
+    weapon(id,gear);
    }
    if(pose==='upper'||pose==='lower'){
     at(mul(bodyM,frame(0,-2,0,1,pose==='upper'?1:-1)));
@@ -1234,6 +1527,7 @@ function drawFighter(ctx,id,x,y,facing=1,pose='idle',t=0,clock=0,hp=100,info={})
  ctx.save();ctx.translate(round(x),round(y));ctx.scale(facing,1);ctx.imageSmoothingEnabled=false;
  ctx.drawImage(buf,left,top,right-left,bottom-top,left-X,top-Y,right-left,bottom-top);ctx.restore();
 }
+globalThis.Costume=Costume;
 globalThis.drawFighter=drawFighter;
 globalThis.fighterContact=fighterContact;
 globalThis.strikePoint=strikePoint;

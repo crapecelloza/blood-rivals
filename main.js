@@ -9,19 +9,21 @@ const model=$('#model').getContext('2d',{willReadFrequently:true}),screen=$('#cu
 const move=$('#move'),knob=$('#knob'),roster=$('#roster'),next=$('#next');
 const clamp=(n,min=0,max=1)=>Math.max(min,Math.min(max,n)),rand=Math.random;
 const reduced=matchMedia('(prefers-reduced-motion:reduce)').matches;
-const opts={audio:true,blood:true,shake:!reduced,hints:true,xray:true};
+const opts={audio:true,blood:true,shake:!reduced,hints:true,xray:true,music:65,quality:0,stick:100,opacity:100};
 let hero=0,enemy=1,arena=0,level=0,view='home',dialog='',duel=null,clock=0,acc=0,last=0,paused=false,tip=0,chainTime=0;
 let width,height,portrait,stageRatio=1,cam=320,zoom=1,flare=0,impactColor='#ff633d',flash='',flashTime=0,bell=false;
 let selected=0,pickingEnemy=false,cup=false,pending=null,activeStage=0,matchStep=0,champion=false;
 let previewStart=0,stickId=null,stickX=0,stickY=0,jumped=false,film=null;
 const keys={},contacts=new Map(),parts=[],spots=[],bursts=[];
-const modes={help:['#helpContent','КАК ИГРАТЬ'],settings:['#settings','НАСТРОЙКИ'],pause:['#pauseMenu','ПАУЗА'],result:['#result',''],profile:['#dossier',''],replace:['#replaceRun','НОВЫЙ ТУРНИР']};
+const modes={moves:['#movesContent','КОМБО'],records:['#records','КОЛЛЕКЦИЯ'],help:['#helpContent','КАК ИГРАТЬ'],settings:['#settings','НАСТРОЙКИ'],pause:['#pauseMenu','ПАУЗА'],result:['#result',''],profile:['#dossier',''],replace:['#replaceRun','НОВЫЙ ТУРНИР']};
 const {stages,tints,bios,itinerary}=League,book=League.restore();
 const unlocked=id=>id!==11||book.open;
 try{
  const saved=JSON.parse(localStorage.getItem('br-settings-v1'));
  if(saved){
-   for(const k of Object.keys(opts))if(typeof saved[k]==='boolean')opts[k]=saved[k];
+   for(const k of Object.keys(opts))if(typeof opts[k]==="boolean"&&typeof saved[k]==='boolean')opts[k]=saved[k];
+   for(const [k,min,max] of [['music',0,100],['stick',75,125],['opacity',25,100],['quality',0,2]])
+     if(Number.isInteger(saved[k]))opts[k]=clamp(saved[k],min,max);
    if(Number.isInteger(saved.hero)&&CAST[saved.hero]&&unlocked(saved.hero))hero=saved.hero;
    if([0,1,2].includes(saved.level))level=saved.level;
    if(Number.isInteger(saved.arena)&&stages[saved.arena])arena=saved.arena;
@@ -45,6 +47,176 @@ function toggle(k){
  if(k==='xray'&&!opts.xray)endFilm();
  syncPrefs();save();sound.play('select')
 }
+const career=Records.read(book.open),pins=new Map(),dummies=['idle','guard','attack'],dummyText=['Стоит','Блокирует','Атакует'];
+const taunts=['Твоё имя уже в списке.','Слышишь? Это твой последний крик.','Сбой устраню вручную.','Жернова проголодались.','Твой час уже прошёл.','Ты пахнешь пеплом.','Здесь даже кровь замерзает.','Я был твоей тенью.','Стая ждёт сигнала.','Меня не сдвинуть.','Дёрни за нитку.','Добро пожаловать на дно.'];
+const drill=$('#drill'),drillName=drill.querySelector('span'),drillSteps=drill.querySelector('i');
+let mode='duel',dummy=0,run=null,counts=Records.empty(),finishKind='',finalX=320;
+let highlightUntil=0,guideKey='',galleryHero=hero,archiveTab='stats',pinID=0,fromPause=false;
+const training=()=>mode==='practice',survival=()=>mode==='survive';
+function chooseMode(value){mode=value;cup=mode==='cup'}
+function musicForView(){
+ if(paused||film||duel?.phase==='choice')return 'silence';
+ if(view==='home')return 'menu';
+ if(view!=='fight')return 'select';
+ if(duel?.phase==='finish')return 'finish';
+ return duel?.enemy===11?'boss':'fight'
+}
+function prefs(){
+ sound.volume(opts.music/100);
+ game.style.setProperty('--padScale',opts.stick/100);
+ game.style.setProperty('--padOpacity',opts.opacity/100);
+ for(const slider of all('[data-slider]')){
+   slider.value=opts[slider.dataset.slider];
+   write(slider.nextElementSibling,slider.value+'%')
+ }
+ write($('#quality span'),['Авто','Экономное','Высокое'][opts.quality]);
+}
+for(const input of all('[data-slider]'))input.oninput=()=>{
+ opts[input.dataset.slider]=Number(input.value);prefs();save()
+};
+function tuneQuality(){
+ frameDebt=0;lite=reduced||opts.quality===1;
+ dust.hidden=lite;game.classList.toggle('lite',lite);sky.style.transform=''
+}
+$('#quality').onclick=()=>{opts.quality=(opts.quality+1)%3;tuneQuality();prefs();save()};
+function outfit(){
+ const id=selected,has=!!career.victories[id],equipped=career.skins[id];
+ const button=$('#outfit');
+ button.disabled=!has;
+ write(button,!has?'ОБЛИК ЗАКРЫТ':equipped?'ВЕРНУТЬ БАЗОВЫЙ':'НАДЕТЬ ОБЛИК');
+ write($('#unlockSkin'),(has?(equipped?'Надет · ':'Доступен · '):'Победи этим бойцом, чтобы открыть ' )+'«'+Costume.names[id]+'»');
+ $('#weapon').hidden=!Costume.weapons[id];
+ write($('#weapon'),Costume.weapons[id]?'Оружие · '+Costume.weapons[id]:'')
+}
+$('#outfit').onclick=()=>{
+ if(!career.victories[selected])return;
+ career.skins[selected]=1-career.skins[selected];Records.save(career);previewStart=clock;
+ modal();sound.play('confirm')
+};
+function openMoves(){
+ pinID=view==='fight'?hero:selected;
+ fromPause=dialog==='pause';
+ modal('moves');
+ MoveBook.show($('#movesContent'),pinID,pins.get(pinID)||null,tech=>{
+   if(pins.get(pinID)?.id===tech.id)pins.delete(pinID);
+   else pins.set(pinID,tech);
+   guideKey='';highlightUntil=0;
+   modal();sound.play('select');
+   if(view==='fight')updateDrill(duel.units[0]);
+   else syncPin()
+ })
+}
+function syncPin(){
+ const pinned=pins.has(selected);
+ $('#openMoves').classList.toggle('pinned',pinned);
+ $('#openMoves').hidden=pickingEnemy||!unlocked(selected);
+ write($('#openMoves'),pinned?'✓ КОМБО':'КОМБО')
+}
+function updateDrill(f){
+ const tech=pins.get(hero);
+ const live=duel.phase==='fight'&&!film;
+ drill.hidden=!live||(!training()&&!tech);
+ $('#drillReset').hidden=!training()||!live;
+ if(drill.hidden)return;
+ const complete=highlightUntil>clock;
+ const seq=tech?.type==='combo'?(f.history||[]):(keys.down?['down']:keys.right?['forward']:[]);
+ const history=complete&&tech?tech.seq:seq;
+ const cache=[hero,tech?.id,complete,history.join(',')].join('|');
+ if(cache===guideKey)return;
+ guideKey=cache;
+ drill.classList.toggle('done',complete);drill.classList.toggle('empty',!tech);
+ write(drillName,tech?(complete?'✓ ':'')+tech.name:'ВЫБРАТЬ КОМБО');
+ if(tech)MoveBook.steps(drillSteps,tech,history);
+ else drillSteps.replaceChildren()
+}
+$('#openMoves').onclick=$('#pauseMoves').onclick=drill.onclick=openMoves;
+$('#dummy').onclick=()=>{
+ dummy=(dummy+1)%3;duel.setDummy(dummies[dummy]);
+ write($('#dummy'),'ЦЕЛЬ · '+dummyText[dummy].toUpperCase());sound.play('select')
+};
+$('#drillReset').onclick=()=>{
+ if(!duel?.training||paused||film)return;
+ clear();duel.resetPractice();highlightUntil=0;guideKey='';
+ parts.length=bursts.length=spots.length=0;cam=320;zoom=1;
+ write(chain,'');message('ПОЗИЦИИ СБРОШЕНЫ',.76)
+};
+function statRow(root,top,sub,active=true){
+ const box=document.createElement('div'),b=document.createElement('b'),span=document.createElement('span');
+ box.className='metric'+(active?'':' locked');write(b,top);write(span,sub);
+ box.append(b,span);root.append(box)
+}
+function renderArchive(tab){
+ archiveTab=tab;
+ for(const b of all('[data-record]'))mark(b,b.dataset.record===tab);
+ for(const id of ['stats','badges','gallery'])$('#'+id).hidden=tab!==id;
+ const el=$('#'+tab),s=career;
+ if(tab==='stats'){
+   el.replaceChildren();
+   const high=Math.max(...s.played),fav=high?CAST[s.played.indexOf(high)].name:'—';
+   for(const [top,sub] of [
+     [s.wins,'Победы'],[s.losses,'Поражения'],[fav,'Любимый боец'],[s.best,'Серия побед'],[s.survival,'Выживание'],[s.maxCombo,'Ударов подряд'],
+     [s.combos,'Именные комбо'],[s.xray,'Рентген-атаки'],[s.throws,'Броски'],[s.parries,'Идеальные блоки'],[s.films.length+' / 41','Добивания'],[s.cups,'Турниры']
+   ])statRow(el,top,sub)
+ }else if(tab==='badges'){
+   el.replaceChildren();
+   for(const [name,desc,done] of Records.medals)statRow(el,(done(s)?'✓ ':'')+name,desc,done(s))
+ }else gallery();
+ $('#dialog').scrollTop=0
+}
+function gallery(){
+ const grid=$('#galleryGrid'),clips=$('#galleryClips'),id=galleryHero;
+ grid.replaceChildren();clips.replaceChildren();
+ for(const actor of CAST){
+   const b=document.createElement('button');b.className='face';face(b,actor.id);b.disabled=!unlocked(actor.id);
+   b.setAttribute('aria-label',actor.name);mark(b,id===actor.id);
+   b.onclick=()=>{galleryHero=actor.id;gallery()};grid.append(b)
+ }
+ write($('#galleryName'),CAST[id].name);
+ const list=[{name:CAST[id].special,kind:'xray'},...Finales.list(id),...stages.map((s,i)=>({...Finales.stage(i),map:i}))];
+ for(const item of list){
+   const b=document.createElement('button'),kind=item.kind;
+   const locked=kind!=='xray'&&!career.films.includes(Records.filmKey(id,kind,item.map));
+   const label=kind==='stage'?stages[item.map]:kind==='xray'?'X-RAY':kind==='brutal'?'BRUTALITY':'FATALITY';
+   const mark=document.createElement('span'),title=document.createElement('strong');
+   write(mark,label);write(title,(locked?'':'▶  ')+item.name);b.append(mark,title);
+   b.disabled=locked;
+   b.onclick=()=>{
+     modal();
+     const target=id===enemy?(id===0?1:0):enemy;
+     startFilm(CAST[id],CAST[target],true,item)
+   };
+   clips.append(b)
+ }
+}
+$('#archive').onclick=()=>{galleryHero=hero;modal('records');renderArchive(archiveTab)};
+for(const b of all('[data-record]'))b.onclick=()=>renderArchive(b.dataset.record);
+function finishPanel(){
+ const root=$('#finalChoices');root.replaceChildren();
+ for(const option of [...Finales.list(hero),Finales.stage(activeStage),{kind:'mercy',name:'Пощадить'}]){
+   const b=document.createElement('button'),kind=option.kind;
+   b.dataset.kind=kind;
+   const label={a:'FATALITY I',b:'FATALITY II',brutal:'BRUTALITY',stage:'АРЕНА',mercy:'ОТПУСТИТЬ'}[kind];
+   b.disabled=kind==='brutal'&&!counts.combos;
+   const small=document.createElement('small'),title=document.createElement('b');
+   write(small,label);write(title,b.disabled?'Нужно комбо':option.name);b.append(small,title);
+   b.onclick=()=>{if(duel.phase==='choice'&&!paused){finishKind=kind;duel.choose(kind==='mercy')}};
+   root.append(b)
+ }
+}
+function intro(d){
+ const speaker=d.units[(d.round-1)%2],id=speaker.id;
+ if(!training()){
+   face($('#introCard i'),id);$('#introCard').style.setProperty('--tint',tints[id]);
+   write($('#introCard b'),speaker.name);write($('#introCard span'),taunts[id]);
+   $('#entrance').hidden=false;
+   sound.say(id,taunts[id]);
+ }else $('#entrance').hidden=true;
+ title(training()?'ТРЕНИРОВКА':survival()?'БОЙ '+(run.wins+1):'РАУНД '+d.round,1.14);
+}
+function playFinal(c,actor,rival,map,kind,t,x,y){
+ Finales.draw(c,{hero:actor,rival,arena:map,kind,t:clamp(t),x,y,blood:opts.blood,reduced,lite,skin:career.skins[actor]})
+}
+
 function face(el,id){
  el.style.setProperty('--pos',(id%4*100/3)+'% '+(Math.floor(id/4)*50)+'%')
 }
@@ -65,7 +237,7 @@ function select(id,mute=false){
    mark(b,i===id);b.disabled=pickingEnemy&&hero===i;b.classList.toggle('locked',!unlocked(i));
    b.setAttribute('aria-label',CAST[i].name+(unlocked(i)?'':' — откроется после турнира'));
  });
- $('#watch').hidden=!unlocked(id);
+ syncPin();$('#watch').hidden=!unlocked(id);
  $('#bio').style.setProperty('--tint',tints[id]);
  write($('#heroName'),CAST[id].name);write($('#epithet'),bios[id][0]);
  write($('#pickTitle'),pickingEnemy?'СОПЕРНИК':'ВЫБЕРИ БОЙЦА');
@@ -75,7 +247,7 @@ function select(id,mute=false){
 function profile(){
  const f=CAST[selected];face($('#dossier i'),selected);write($('#life'),bios[selected][1]);
  write($('#metrics'),'Сила  '+Math.round(f.damage*100)+'   ·   Скорость  '+f.speed+'   ·   Темп  '+Math.round(100/f.rate));
- write($('#skill'),f.special);write($('#perk'),f.perk);modal('profile')
+ write($('#skill'),f.special);write($('#perk'),f.perk);outfit();modal('profile')
 }
 function resumeButton(){
  const r=book.run;
@@ -85,13 +257,19 @@ function resumeButton(){
 }
 function currentRun(){return book.run&&book.run.hero===hero&&book.run.level===level?book.run:null}
 function setup(){
+ $('#match').dataset.mode=mode;
  if(enemy===hero||!unlocked(enemy))enemy=hero===1?0:1;
  if(!pending||pending.hero!==hero||pending.level!==level)pending=currentRun()||League.fresh(hero,level);
  const pendingStep=pending.step,who=cup?pending.path[pendingStep]:enemy;
  const stage=cup?itinerary[pendingStep]:arena;
  sky.dataset.map=stage;sky.style.transform='';
- for(const b of all('[data-level]'))mark(b,+b.dataset.level===level);
- for(const b of all('[data-mode]'))mark(b,(b.dataset.mode==='cup')===cup);
+ for(const b of all('[data-level]')){
+   const i=+b.dataset.level;
+   mark(b,i===(training()?dummy:level));
+   write(b,training()?dummyText[i].toUpperCase():['НОВИЧОК','БОЕЦ','МАСТЕР'][i])
+ }
+ $('#levels').setAttribute('aria-label',training()?'Поведение соперника':'Сложность');
+ for(const b of all('[data-mode]'))mark(b,b.dataset.mode===mode);
  for(const b of all('#maps button'))mark(b,+b.dataset.map===arena);
  face($('#yourSide i'),hero);face($('#theirSide i'),who);
  write($('#yourSide strong'),CAST[hero].name);write($('#theirSide strong'),CAST[who].name);
@@ -104,10 +282,13 @@ function setup(){
    const pic=document.createElement('i');pic.className='face '+(i===pendingStep?'current':i<pendingStep?'done':'');
    pic.title=CAST[id].name;face(pic,id);ladder.append(pic)
  });
- write($('#battle'),cup?(currentRun()?'ПРОДОЛЖИТЬ':'НАЧАТЬ'):'В БОЙ');
+ if(survival())write($('#arenaLabel'),'Выживание · +25 здоровья за победу');
+ if(training())write($('#arenaLabel'),stages[arena]+' · Без лимита времени');
+ write($('#battle'),cup?(currentRun()?'ПРОДОЛЖИТЬ':'НАЧАТЬ'):training()?'ТРЕНИРОВАТЬСЯ':'В БОЙ');
  save()
 }
 function kickOff(){
+ if(survival())run={wins:0,hp:100,enemy,map:arena};
  if(cup&&!currentRun()&&book.run){modal('replace');return}
  if(cup&&!currentRun()){book.run=pending;League.write(book)}
  go('rematch')
@@ -118,10 +299,14 @@ function outcome(d){
  if(cup&&won){
    champion=League.victory(book);pending=null;League.write(book)
  }
- write($('#score'),d.wins.join('  :  '));
- $('#progress').hidden=!cup;
+ if(survival()&&won)run=Records.nextWave(run,hero,d.units[0].hp);
+ const awards=Records.finish(career,{hero,won,counts,kind:finishKind,map:activeStage,champion,series:survival()?run.wins:0});
+ $('#earned').hidden=!awards.length;write($('#earned'),awards.join('\n'));
+ write($('#score'),survival()?'Побед подряд · '+run.wins:d.wins.join('  :  '));
+ $('#progress').hidden=!cup&&!survival();
+ if(survival())write($('#progress'),won?'Дальше · '+CAST[run.enemy].name+' · '+run.hp+' здоровья':'Рекорд · '+career.survival);
  if(cup)write($('#progress'),champion?'Зарвех доступен для игры':won?'Следующий соперник — '+CAST[book.run.path[book.run.step]].name:'Путь сохранён до боя '+(matchStep+1)+' из 5');
- write($('#rematch'),champion?'НОВЫЙ ТУРНИР':cup&&won?'СЛЕДУЮЩИЙ БОЙ':'РЕВАНШ');
+ write($('#rematch'),survival()?(won?'СЛЕДУЮЩИЙ БОЙ':'НОВАЯ СЕРИЯ'):champion?'НОВЫЙ ТУРНИР':cup&&won?'СЛЕДУЮЩИЙ БОЙ':'РЕВАНШ');
  modal('result');sound.play(won?'win':'loss');sound.voice(d.units[d.winner].id,'win')
 }
 function clear(){
@@ -133,28 +318,34 @@ function clear(){
 }
 function modal(name=''){
  clear();dialog=name;over.hidden=!name;
+ $('#dialog').dataset.panel=name;
  const visible=view==='fight'&&!name;
  ctl.hidden=!visible||!['intro','fight'].includes(duel?.phase);
  $('#stop').hidden=!visible||duel?.phase==='result';
  $('#utilities').hidden=!!name;
  paused=!!name&&view==='fight';
  sound.suspend(document.hidden);
- if(paused||film||duel?.phase==='choice')sound.music('silence');else sound.music(view==='fight'?'fight':'menu');
+ sound.music(musicForView());
  if(paused&&film)sound.stopFilm();
  screen.inert=!!name;
  game.querySelectorAll('.view,#utilities').forEach(el=>{el.inert=!!name||!!film});
  if(!name)return;
  for(const [k,[selector]] of Object.entries(modes))$(selector).hidden=name!==k;
  $('#exit').hidden=name==='result';
- $('#okay').hidden=['pause','result'].includes(name);
+ $('#okay').hidden=['pause','result','moves','records'].includes(name);
+ $('#pauseMoves').hidden=!!film||duel?.phase!=='fight';
+ $('#dummy').hidden=!training()||!!film;
+ write($('#dummy'),'ЦЕЛЬ · '+dummyText[dummy].toUpperCase());
  write($('#okay'),name==='settings'?'ГОТОВО':name==='replace'?'ОТМЕНА':'ПОНЯТНО');
  let heading=modes[name][1];
  if(name==='result')heading=champion?'ТУРНИР ПРОЙДЕН':duel.winner===0?'ПОБЕДА':'ПОРАЖЕНИЕ';
+ if(name==='moves')heading=CAST[pinID].name.toUpperCase()+' · ПРИЁМЫ';
  if(name==='profile')heading=CAST[selected].name.toUpperCase();
  write($('#modalHeading'),heading);$('#dialog').scrollTop=0
 }
 function back(){
  if(film?.preview){endFilm();return}
+ if(dialog==='moves'){modal(fromPause?'pause':'');return}
  if(dialog==='result'){go('home');return}
  if(dialog){modal(view==='fight'&&dialog!=='pause'?'pause':'');return}
  if(view==='fight')go('pause');
@@ -169,10 +360,10 @@ function go(where){
    if(film)endFilm();champion=false;
    modal();sound.play(where==='home'?'select':'confirm');
    sky.style.transform='';ctx.resetTransform();ctx.clearRect(0,0,640,360);
-   if(view==='home'){cup=false;pending=null;resumeButton()}
+   if(view==='home'){chooseMode('duel');pending=run=null;resumeButton()}
    if(view==='choose'){
      pickingEnemy=where==='opponent';sky.dataset.map=0;
-     if(old==='fight')cup=false;
+     if(old==='fight'){chooseMode('duel');run=null}
      select(pickingEnemy?enemy:hero,true)
    }
    if(view==='match')setup();
@@ -183,11 +374,16 @@ function go(where){
    if(cup&&!r){go('roster');return}
    matchStep=r?r.step:0;
    if(r){hero=r.hero;level=r.level}
-   activeStage=r?itinerary[r.step]:arena;
-   const rival=r?r.path[r.step]:enemy;
+   activeStage=r?itinerary[r.step]:survival()?run.map:arena;
+   const rival=r?r.path[r.step]:survival()?run.enemy:enemy;
+   Arena.reset(activeStage);counts=Records.empty();finishKind='';highlightUntil=0;guideKey='';
+   if(training()&&!pins.has(hero))pins.set(hero,Techniques.list(hero)[0]);
    view='fight';game.dataset.view=view;clear();film=null;acc=0;
    sky.dataset.map=activeStage;world.setAttribute('aria-label','Арена. '+stages[activeStage]);
-   duel=new Duel(hero,level,onEvent,Math.random,rival);
+   const difficulty=survival()?Math.min(2,level+Math.floor(run.wins/3)):level;
+   duel=new Duel(hero,difficulty,onEvent,Math.random,rival,{
+     training:training(),dummy:dummies[dummy],survival:survival(),hp:survival()?run.hp:100
+   });
    modal();resize();return;
  }
  if(where==='resume'){modal();sound.play('select');return}
@@ -201,18 +397,22 @@ next.onclick=()=>{
  if(pickingEnemy)enemy=selected;else hero=selected;
  go('setup')
 };
-$('#rematch').onclick=()=>{if(champion){go('roster');cup=true}else go('rematch')};
+$('#rematch').onclick=()=>{
+ if(champion){go('roster');chooseMode('cup')}
+ else if(survival()&&duel.winner!==0)kickOff();
+ else go('rematch')
+};
 $('#restartCup').onclick=()=>{book.run=pending;League.write(book);go('rematch')};
-$('#resumeCup').onclick=()=>{if(book.run){cup=true;pending=book.run;go('rematch')}};
+$('#resumeCup').onclick=()=>{if(book.run){chooseMode('cup');pending=book.run;go('rematch')}};
 $('#config').onclick=()=>go('settings');$('#audio').onclick=()=>{sound.start();toggle('audio')};
 $('#guide').onclick=()=>go('help');$('#stop').onclick=()=>go('pause');
 $('#okay').onclick=$('#exit').onclick=back;
 $('#fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{}};
 for(const b of all('[data-go]'))b.onclick=()=>go(b.dataset.go);
 for(const b of all('[data-opt]'))b.onclick=()=>toggle(b.dataset.opt);
-for(const b of all('[data-level]'))b.onclick=()=>{level=+b.dataset.level;setup();sound.play('select')};
-for(const b of all('[data-mode]'))b.onclick=()=>{cup=b.dataset.mode==='cup';setup();sound.play('select')};
-$('#brutal').onclick=()=>duel.choose();$('#mercy').onclick=()=>duel.choose(true);
+for(const b of all('[data-level]'))b.onclick=()=>{if(training())dummy=+b.dataset.level;else level=+b.dataset.level;setup();sound.play('select')};
+for(const b of all('[data-mode]'))b.onclick=()=>{chooseMode(b.dataset.mode);setup();sound.play('select')};
+
 function focusLost(){clear();pauseReel();if(view==='fight'&&!dialog)go('pause')}
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden)focusLost();
@@ -222,7 +422,7 @@ window.addEventListener('blur',focusLost);
 window.addEventListener('pagehide',()=>{focusLost();sound.suspend(true)});
 window.addEventListener('pageshow',()=>sound.suspend(false));
 document.addEventListener('contextmenu',ev=>{if(view==='fight')ev.preventDefault()});
-const keymap={KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',ArrowDown:'down',KeyS:'down',ArrowUp:'jump',KeyW:'jump',KeyJ:'punch',KeyK:'kick',KeyL:'block',KeyI:'special',Space:'block'};
+const keymap={KeyH:'throw',KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',ArrowDown:'down',KeyS:'down',ArrowUp:'jump',KeyW:'jump',KeyJ:'punch',KeyK:'kick',KeyL:'block',KeyI:'special',Space:'block'};
 const pad=new Map(all('[data-key]').map(b=>[b.dataset.key,b]));
 function directions(){
  const down=key=>[...contacts.values()].includes(key);
@@ -259,9 +459,9 @@ for(const type of ['pointerup','pointercancel'])window.addEventListener(type,lif
 function press(id,key){
  if(view!=='fight'||paused||film||contacts.get(id)===key)return;
  contacts.set(id,key);keys[key]=true;pad.get(key)?.classList.add('held');directions();
- if(keys.down&&key==='kick')duel.key('lowkick');
- else if(keys.down&&key==='punch')duel.key('uppercut');
- else duel.key(key)
+ if(keys.down&&key==='kick')duel.key('lowkick',keys);
+ else if(keys.down&&key==='punch')duel.key('uppercut',keys);
+ else duel.key(key,keys)
 }
 function release(id){
  const key=contacts.get(id);if(!key)return;
@@ -314,26 +514,35 @@ function syncReel(){
  mark(slow,slowed);write(slow,slowed?'½×':'1×');
  slow.setAttribute('aria-label',slowed?'Вернуть обычную скорость':'Замедлить вдвое')
 }
-function startFilm(f,d,preview=false){
+function startFilm(f,d,preview=false,item=null){
  clear();
  film=new XRayFilm(f.id,d.id,f.sign||1,preview);
- write($('#cutHero'),f.name+'   /   X-RAY');write($('#cutLabel'),f.special);
+ film.gallery=!!item;
+ film.final=item&&item.kind!=='xray'?item:null;
+ if(film.final){
+   film.map=item.map??arena;
+   scan.canvas.dataset.map=film.map
+ }else delete scan.canvas.dataset.map;
+ write($('#cutHero'),f.name+'   /   '+(film.final?film.final.kind==='stage'?'АРЕНА':film.final.kind==='brutal'?'BRUTALITY':'FATALITY':'X-RAY'));
+ write($('#cutLabel'),item?.name||f.special);
+ $('#closePreview').setAttribute('aria-label',item?'Вернуться в галерею':'К выбору бойца');
  screen.style.setProperty('--ac',tints[f.id]);
  screen.hidden=false;
  $('#skip').hidden=$('#cutPause').hidden=preview;
  $('#closePreview').hidden=$('#playback').hidden=!preview;
  $('#cutTrack').hidden=preview;
- $('#fight').inert=$('#choose').inert=$('#utilities').inert=true;
+ $('#home').inert=$('#fight').inert=$('#choose').inert=$('#utilities').inert=true;
  if(preview)syncReel();
- sound.music('silence');sound.play('xray');
+ sound.music('silence');sound.play(film.final?'windup':'xray');
  paintFilm()
 }
 function endFilm(){
  if(!film)return;
- const preview=film.preview;
+ const preview=film.preview,fromGallery=film.gallery;
  sound.stopFilm();film=null;screen.hidden=true;clear();
- $('#fight').inert=$('#choose').inert=$('#utilities').inert=!!dialog;
- if(!paused)sound.music(preview?'menu':'fight');
+ $('#home').inert=$('#fight').inert=$('#choose').inert=$('#utilities').inert=!!dialog;
+ if(!paused)sound.music(musicForView());
+ if(fromGallery){modal('records');return}
  if(preview)$('#watch').focus({preventScroll:true})
 }
 $('#watch').onclick=()=>{
@@ -349,7 +558,7 @@ function pauseReel(){
 }
 playReel.onclick=()=>{
  if(!film?.preview)return;
- if(film.finished)sound.play('xray');
+ if(film.finished)sound.play(film.final?'windup':'xray');
  film.toggle();if(film.still)sound.stopFilm();syncReel();paintFilm()
 };
 slow.onclick=()=>{
@@ -371,14 +580,23 @@ function paintFilm(){
  screen.style.opacity=film.opacity;
  scan.setTransform(1,0,0,1,0,0);scan.globalAlpha=1;
  scan.clearRect(0,0,scan.canvas.width,scan.canvas.height);
- scan.save();boneScene(scan,film.hero,film.rival,film.sign,t,reduced||!opts.shake);scan.restore()
+ scan.save();
+ if(film.final){
+   scan.imageSmoothingEnabled=false;
+   scan.translate(320,190);scan.scale(1.16,1.16);scan.translate(-320,-190);
+   playFinal(scan,film.hero,film.rival,film.map,film.final.kind,t,320,301)
+ }else boneScene(scan,film.hero,film.rival,film.sign,t,reduced||!opts.shake);
+ scan.restore()
 }
 function cinema(dt){
  if(film.still)return;
- film.tick(dt,cue=>{
+ const before=film.position;
+ film.tick(film.final?dt*2.3/3.1:dt,cue=>{
+   if(film.final)return;
    sound.play(cue,film.hero);
    if(cue==='crack')sound.voice(film.rival,'hurt',true)
  });
+ if(film.final&&before<.4&&film.position>=.4)sound.play(opts.blood?'finish':'ko');
  if(film.finished&&!film.preview){endFilm();return}
  paintFilm();
  if(film.finished)syncReel()
@@ -395,7 +613,7 @@ const motes=Array.from({length:75},()=>({x:rand(),y:rand(),s:.5+rand()*1.25,spee
 // Preserve all gameplay and input timing when the device misses frames.
 let sparkleAt=-1,lite=reduced,frameDebt=0,stamp=0;
 function adapt(now){
- if(lite||document.hidden||paused||!last)return;
+ if(opts.quality!==0||lite||document.hidden||paused||!last)return;
  const elapsed=now-last;
  if(elapsed>0&&elapsed<750)frameDebt=clamp(frameDebt+(elapsed>42?1:-.35),0,16);
  if(frameDebt>=9){
@@ -422,35 +640,62 @@ function message(s,t=1.1){write(note,s);tip=t}
 function title(s,t){flash=s;flashTime=t}
 function onEvent(name,a,b){
  if(name==='phase'){
+   $('#entrance').hidden=true;
    if(a!=='fight')clear();finish.hidden=a!=='choice';ctl.hidden=!['intro','fight'].includes(a);
    write(warning,'');write(chain,'');write(note,'');tip=chainTime=0;
    if(a==='intro'){
      zoom=1;cam=320;bell=false;parts.length=0;spots.length=0;bursts.length=0;flare=0;
      for(const f of b.units)write(side[f.slot].name,f.name);
-     sound.play('round');sound.voice(b.units[(b.round-1)%2].id,'intro');title('РАУНД '+b.round,1.14);
-     if(cup)message('ТУРНИР · БОЙ '+(matchStep+1)+' / 5',1.64);
-   }else if(a==='fight'){title('БОЙ!',.46);sound.play('bell')}
+     sound.play('round');intro(b);
+     if(cup)title('БОЙ '+(matchStep+1)+' / 5  ·  РАУНД '+b.round,1.14);
+   }else if(a==='fight'){title('БОЙ!',.46);sound.play('bell');if(!training())sound.say(-1,'Бой!');sound.tension(0)}
    else if(a==='ko'){
-     sound.play('ko');title(b.winner===-1?'НИЧЬЯ':b.time===0?'ВРЕМЯ!':'НОКАУТ',1.45)
+     sound.play('ko');if(b.winner!==-1&&b.time>0)sound.say(-1,'Нокаут!');title(b.winner===-1?'НИЧЬЯ':b.time===0?'ВРЕМЯ!':'НОКАУТ',1.45)
    }else if(a==='choice'){
-     title('',0);sound.music('silence');sound.play('ready')
+     title('',0);sound.music('silence');sound.play('ready');finishPanel()
    }else if(a==='finish'){
-     title('',0);sound.play('special')
+     title('',0);sound.music('finish');finalX=clamp((b.units[0].x+b.units[1].x)*.5,160,480);
+     parts.length=bursts.length=0;
    }else if(a==='result'){
      outcome(b)
    }
    return;
  }
+ if(name==='rage'){sound.play('rage');message(a.name.toUpperCase()+' · ЯРОСТЬ',.95)}
+ if(name==='grab'){message(a.f.slot?'ЖМИ ЗАХВАТ!':'ЗАХВАТ',.55)}
+ if(name==='throw'){sound.play('throw');message('БРОСОК',.6)}
+ if(name==='escape'){sound.play('guard');message('ОСВОБОЖДЕНИЕ',.6)}
+ if(name==='clash'){
+   counts.clashes++;sound.play('clash');message('СТОЛКНОВЕНИЕ',.75);
+   smash((a.f.x+a.d.x)/2,GROUND-88,{kind:'clash',guard:true,perfect:true,tone:'#fff39a',k:1.55,slope:0,s:1})
+ }
+ if(name==='technique'){
+   const {f,tech}=a;
+   if(!f.slot){
+     if(tech.type==='combo')counts.combos++;
+     if(tech.type==='xray')counts.xray++;
+     if(tech.id===pins.get(hero)?.id)highlightUntil=clock+1.32
+   }
+   if(tech.type!=='xray')sound.play('technique');
+   message(tech.name.toUpperCase(),1.08)
+ }
  if(name==='jump')sound.play('jump');
  if(name==='swing')sound.play('whoosh',a.action.kind);
  if(name==='windup'&&a.action.kind==='special'){sound.play('windup');sound.voice(a.id,'special');message(a.special.toUpperCase()+'!',.8)}
  if(name==='warn'&&opts.hints)sound.play('warn');
- if(name==='need')message('ЗАРЯД '+a.energy+' / 100',.72);
+ if(name==='need')message('ЗАРЯД '+a.energy+' / '+(b||100),.72);
  if(name==='charged'&&!a.slot){sound.play('charge');message('X-RAY ГОТОВ',1.3)}
  if(name==='hit'){
    const {f,d,kind,block,perfect}=a;
    const big=kind==='special',point=fighterContact(f,d,kind);
    if(f.action)f.action.contact=point;
+   if(!f.slot&&!block){
+     counts.maxCombo=Math.max(counts.maxCombo,f.combo);
+     if(a.thrown)counts.throws++;
+     if(a.air){counts.air++;message('ВОЗДУШНЫЙ УДАР',.6)}
+   }
+   if(perfect&&!d.slot)counts.parries++;
+   if(Arena.hit(point.x,GROUND+point.y,block?.5:big?2:kind==='punch'?1:1.4)&&!f.slot)counts.props++;
    sound.play(perfect?'parry':block?'guard':kind);
    if(!block&&!big&&rand()<.52)sound.voice(d.id,'hurt');
    if(big&&!block&&opts.xray)startFilm(f,d);
@@ -464,7 +709,7 @@ function onEvent(name,a,b){
  }
  if(name==='shatter'){
    sound.play(opts.blood?'finish':'ko');
-   smash(b.x-6,GROUND-(halves(a)?69:119),{s:1,guard:false,tone:'#ff452f',k:2.55,slope:0,kind:'finish'});
+   Arena.hit(finalX+40,GROUND-85,3);
    flare=.21
  }
 }
@@ -495,11 +740,6 @@ function dynamics(dt){
  if((flashTime-=dt)<=0)flash='';
  flare=Math.max(0,flare-dt);
  const d=dt*slowed;
- if(opts.blood&&duel.phase==='finish'&&duel.fin.hit){
-   const f=duel.units[1],t=duel.elapsed-1.02;
-   if(t<.5&&parts.length<180)splash(f.x+23*t,GROUND-(halves(duel.fin.type)?63:119)+t*60,1,.26);
-   if(t>.75&&spots.length<370)spots.push({x:f.x+(rand()-.4)*105,y:GROUND+rand()*10-4,w:rand()*11,c:'#9f061a'})
- }
  for(let i=bursts.length-1;i>=0;i--)if((bursts[i].t+=d)>bursts[i].life)bursts.splice(i,1);
  for(let i=parts.length-1;i>=0;i--){
    const o=parts[i];o.x+=o.vx*d;o.y+=o.vy*d;o.vy+=(o.z?785:330)*d;o.life-=d;
@@ -531,25 +771,9 @@ function aimAtOpponent(f){
 }
 function body(f,pose,t=0,x=f.x,y=GROUND-f.y){
  drawFighter(ctx,f.id,x,y,f.sign,pose,t,clock,opts.blood?f.hp:100,{
+   skin:f.slot&&duel.hero===duel.enemy?1-career.skins[f.id]:career.skins[f.id],technique:!!f.action?.tech||pose==='special',rage:f.rage>0,gap:duel.gap,
    contact:aimAtOpponent(f),hitKind:f.hitKind,glint:f.glint,walk:f.walk*f.sign,stride:duel.phase==='finish'&&pose==='walk'?(f.x-duel.fin.sx)/11:f.stride,vy:f.vy,reduced
  })
-}
-function halves(id){return [1,2,4,7,10,11].includes(id)}
-function split(f,t){
- if(!opts.blood){body(f,'down',clamp(t/.78));return}
- const hit=duel.fin.type;
- const drift=1;
- if(!halves(hit)){
-   body(f,'headless',clamp(t/.86));
-   const span=[1.12,1,1,.87,1,1.34,.98,1,.81,1.25][hit],b=clamp(t/span),u=clamp((t-span)/.51);
-   const x=f.x-8+drift*(103*b+34*u),y=GROUND-14-110*(1-b)-(hit===5?125:hit===8?44:hit===9?108:81)*Math.sin(Math.PI*b)-23*Math.sin(Math.PI*u);
-   ctx.save();ctx.translate(x,y);ctx.rotate((b*7+u*1.6)*drift);body(f,'head',0,0,0);ctx.restore()
- }else{
-   const a=clamp(t/(hit===10?1.59:hit===2?.82:1.26)),b=clamp((t-.18)/.77);
-   ctx.save();ctx.translate(f.x-6*b,GROUND-37*b);ctx.rotate(1.51*b);body(f,'lower',0,0,0);ctx.restore();
-   ctx.save();ctx.translate(f.x+drift*(hit===7?83:hit===10?45:116)*a,GROUND-31-68*(1-a)-(hit===10?122:hit===4?55:90)*Math.sin(Math.PI*a));
-   ctx.rotate((hit===7?7.94:hit===11?-1.8:1.82)*a*drift);body(f,'upper',0,0,99);ctx.restore()
- }
 }
 function renderUnit(f){
  const {phase,winner,elapsed:t,finished}=duel;
@@ -570,16 +794,13 @@ function renderUnit(f){
    else body(f,'down',clamp((t-.18)/.95));return;
  }
  if(phase==='choice'){body(f,f.slot?'dizzy':'idle');return}
- if(phase==='finish'){
-   if(f.slot){if(t<1.02)body(f,'dizzy');else split(f,t-1.02)}
-   else if(t<.55)body(f,'walk');
-   else if(t<1.71)body(f,'special',clamp((t-.55)/1.09));
-   else body(f,'win',clamp((t-1.71)/1.3));return;
- }
+ if(duel.grab){body(f,duel.grab.f===f?'grab':'held',clamp(1-duel.grab.left/duel.grab.span));return}
+ if(f.thrown&&f.stun>0){body(f,'thrown',clamp(1-f.stun/f.stunMax));return}
+ if(f.action?.throw&&f.action.p>=.5){body(f,'toss',clamp(2*f.action.p-1));return}
  if(f.stun>0){body(f,'hurt',1-f.stun/f.stunMax);return}
  if(f.guard){body(f,'block');return}
  if(f.crouch){body(f,'crouch');return}
- if(f.warning){body(f,f.warning.kind,.13*(1-f.warning.left/f.warning.span));return}
+ if(f.warning){body(f,f.warning.kind==='throw'?'punch':f.warning.kind,.13*(1-f.warning.left/f.warning.span));return}
  if(f.action){
    const a=f.action;
    if(!reduced)Impact.ribbon(ctx,f,aimAtOpponent(f),GROUND,tints[f.id]);
@@ -602,13 +823,14 @@ function render(dt){
  const ratio=stageRatio,span=640/ratio;
  const [dx,dy,push]=opts.shake&&!reduced?Impact.impulse(bursts[bursts.length-1]):[0,0,0];
  const cinema=phase==='finish'||phase==='choice';
- const aim=(cinema?1.19:phase==='ko'?1.11:1)+push;
- const target=Math.min(aim,span/(duel.gap+181));
+ const entrance=phase==='intro'&&!training()&&!reduced?Math.max(0,1-t/1.28):0;
+ const aim=(cinema?1.15:phase==='ko'?1.11:1+.27*entrance)+push;
+ const target=phase==='finish'?Math.min(aim,span/351):Math.min(aim,span/(duel.gap+181));
  zoom+=(target-zoom)*Math.min(1,dt*(push>0?16:6));
  // Keep the duel away from the touch pads as the fighters move into a corner.
  const midpoint=(a.x+b.x)*.5;
- const track=portrait?midpoint:320+(midpoint-320)*.78;
- cam+=(track-cam)*Math.min(1,dt*8.5);
+ const track=phase==='finish'?finalX:(portrait?midpoint:320+(midpoint-320)*.78)+(duel.round%2===1?-47:47)*entrance;
+ cam+=(track-cam)*Math.min(1,dt*8.5);if(phase==='finish')cam=finalX;
  const tx=320-zoom*cam+dx,ty=227-zoom*227+dy;
  // Move the stage and characters together. Extend the arena for wide screens.
  const stageShift=(320-cam)*(portrait?.32:.126)+dx*.38;
@@ -618,29 +840,45 @@ function render(dt){
  if(!lite)sky.style.transform='translate('+((stageShift|0)/6.4)+'%,'+((yShift|0)/3.6)+'%) scale('+sx.toFixed(3)+','+sy.toFixed(3)+')';
  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,640,360);
  ctx.setTransform(zoom,0,0,zoom,tx,ty);ctx.imageSmoothingEnabled=false;
+ Arena.draw(ctx,dt,clock,lite,reduced);
  for(const o of spots){ellipse(o.x,o.y,o.w,1.35,o.c)}
- for(const f of units){
-   ellipse(f.x,GROUND+1,60-f.y*.23,6,'#11051996');ellipse(f.x,GROUND,41-f.y*.1,3,'#0e0618b3')
+ if(phase==='finish'){
+   playFinal(ctx,a.id,b.id,activeStage,finishKind,t/3.1,finalX,GROUND)
+ }else{
+   for(const f of units){
+     ellipse(f.x,GROUND+1,60-f.y*.23,6,'#11051996');ellipse(f.x,GROUND,41-f.y*.1,3,'#0e0618b3')
+   }
+   const front=a.action?a:b;
+   renderUnit(front===a?b:a);renderUnit(front)
  }
- const front=a.action||phase==='finish'?a:b;
- renderUnit(front===a?b:a);renderUnit(front);
- if(phase==='finish'&&t>=.08&&t<2.44)ritual(ctx,a.id,b.x,GROUND-85,(t-.08)/2.36,reduced);
+ Arena.front(ctx,lite,reduced);
  effects();ctx.setTransform(1,0,0,1,0,0);
  if(!reduced&&flare>0){ctx.fillStyle=impactColor;ctx.globalAlpha=Math.min(.14,flare*.66);ctx.fillRect(0,0,640,360);ctx.globalAlpha=1}
- if(phase==='intro'&&t>1.18&&!bell){bell=true;title('ГОТОВ?',.58)}
+ if(phase==='intro'&&t>1.38&&!bell){bell=true;title('ГОТОВ?',.42)}
  write(callout,flash);
- write($('#clock'),Math.ceil(duel.time));
+ updateDrill(a);
+ write($('#clock'),training()?'∞':Math.ceil(duel.time));
+ if(phase==='fight')sound.tension(clamp((65-Math.min(a.hp,b.hp))/50));
+ $('#fight').classList.toggle('hasPin',!drill.hidden);
+ $('#fight').classList.toggle('practicing',training());
  for(const f of units){
    const s=side[f.slot],hp='scaleX('+f.hp/100+')';
    s.fill.style.transform=hp;s.trail.style.transform=hp;
    s.hp.classList.toggle('danger',f.hp<=25);
+   s.hp.parentNode.classList.toggle('rage',f.rage>0);
+   write(s.hp.parentNode.querySelector('small'),f.rage>0?'ЯРОСТЬ':f.slot?(training()?dummyText[dummy].toUpperCase():'CPU'):'ТЫ');
    s.charge.style.transform='scaleX('+f.energy/100+')';
    s.energy.classList.toggle('full',f.energy===100);
    s.dots.forEach((v,i)=>v.classList.toggle('won',duel.wins[f.slot]>i));
  }
- special.classList.toggle('ready',a.energy===100);
+ const cost=keys.down?35:keys.right?60:100;
+ special.classList.toggle('ready',a.energy>=cost);
+ write(special.querySelector('span'),cost===100?'X-RAY':'ПРИЁМ '+cost);
+ pad.get('throw').classList.toggle('escape',!!a.grabbed);
+ write(pad.get('throw').querySelector('span'),a.grabbed?'ВЫРВИСЬ':'ЗАХВАТ');
  const alert=b.warning||b.action&&b.action.p<.408;
- write(warning,phase==='fight'&&alert&&opts.hints&&!a.guard?'БЛОК!':'');
+ const incomingGrab=b.warning?.kind==='throw'||b.action?.throw;
+ write(warning,phase==='fight'&&alert&&opts.hints&&(incomingGrab||!a.guard)?(incomingGrab?'ПРЫЖОК!':'БЛОК!'):'');
  if(warning.textContent){
    const pos=.5+((b.x-cam)*zoom/640)*ratio;
    warning.style.left=clamp(pos*100,12,88)+'%';
@@ -665,10 +903,10 @@ function frame(now){
    }else if(view==='choose'&&now-stamp>(lite?80:33)){
      stamp=now;model.clearRect(0,0,186,174);
      const elapsed=clock-previewStart;
-     drawFighter(model,selected,93,167,1,elapsed<.98&&!reduced?'intro':'idle',clamp(elapsed/.98),clock,100)
+     drawFighter(model,selected,93,167,1,elapsed<.98&&!reduced?'intro':'idle',clamp(elapsed/.98),clock,100,{skin:career.skins[selected],reduced})
    }
  }
  requestAnimationFrame(frame)
 }
-resize();syncPrefs();resumeButton();sound.music('menu');requestAnimationFrame(frame);
+resize();tuneQuality();prefs();syncPrefs();resumeButton();sound.music('menu');requestAnimationFrame(frame);
 })();
