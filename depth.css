@@ -1,4 +1,4 @@
-/* BLOOD RIVALS • 0.5 */
+/* BLOOD RIVALS • 0.6 */
 .edition b{border:1px solid #e8c17e8c;padding:.24em .44em;color:#ffdea6;letter-spacing:.08em;margin-right:.45em;background:#10071391}
 #game .edition{display:flex;align-items:center;gap:.3em}
 #classicLink{display:block;color:#ffdc9b;padding:.58em .1em;font-size:16px;text-underline-offset:.18em}
@@ -80,4 +80,38 @@
  #game[data-graphics] .names b{font-size:14px}
  #fight #stop{height:30px;top:31px}
  #game #fight #telegraph{top:22%}
+}
+/* 0.6 */
+#pedestal>#impactLayer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#fight #controls #castAction{--ac:#ffd597;right:0;bottom:calc(var(--cs)*1.41);background:radial-gradient(ellipse at 42% 25%,#412a30,#100810 77%);color:var(--ac);border-color:var(--ac);box-shadow:0 0 .58em color-mix(in srgb,var(--ac) 46%,transparent),inset 0 0 .87em color-mix(in srgb,var(--ac) 43%,transparent)}
+#fight #controls #castAction svg{fill:none;stroke-width:1.75;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 3px #000)}
+#fight #controls #castAction span{color:white;letter-spacing:0;font-size:.88em}
+#fight #controls #castAction.held:not(.reloading){background:#ffc76d;color:#280612}
+#fight #controls #castAction.reloading{background:radial-gradient(#0b0810 63%,transparent 66%),conic-gradient(var(--ac) var(--fill),#281f26 0);box-shadow:inset 0 0 0 1px #000;border-color:#33212c}
+#castAction.reloading svg{visibility:hidden}
+#castAction.reloading span{opacity:.63}
+#castAction i{position:absolute;inset:8% 0 auto;font-size:1.74em;font-style:normal;color:var(--ac)}
+#fight #controls #limit{right:calc(var(--cs)*2.12);bottom:calc(var(--cs)*2.23);width:calc(var(--cs)*.96);height:calc(var(--cs)*.96)}
+#game #bio #epithet{letter-spacing:.045em;font-size:clamp(14px,2.4dvh,26px);display:flex;align-items:center;gap:.45em}
+#epithet:before,#epithet:after{content:'';width:.84em;border-top:1px solid currentColor;opacity:.65}
+#dossier #artInfo{clear:both;border-block:1px solid #eeb57263;padding:.69em 0;margin:.82em 0}
+#artInfo strong{font-size:clamp(18px,2.65dvh,23px);text-transform:uppercase;color:var(--ac)}
+#artInfo p{font:400 16px/1.35 system-ui,sans-serif;margin:.46em auto;max-width:48ch}
+#artInfo span{color:#e9ceb4;font-size:15px;white-space:pre-wrap}
+#dossier #samples{display:flex;gap:12px;align-items:center;justify-content:center;margin-top:.7em;flex-wrap:wrap}
+#samples button{min-height:42px;padding:.7em .92em;background:#141019;border:1px solid #ccb387a1;color:#ffe1b9;font-size:16px;letter-spacing:.06em}
+#samples #seeDeath{color:white;background:#9c1e19;border-color:#f96851}
+#samples button:active{filter:brightness(1.41)}
+#samples button:disabled{opacity:.42}
+#movesContent .signatureNote{margin:.75em 0 .4em;border-left:3px solid #f1b666;background:#241315;padding:.45em .7em}
+#movesContent .signatureNote b{color:#ffdc99}
+#movesContent .signatureNote p{margin:.3em 0}
+@media (max-aspect-ratio:6/5){
+ #game #fight #controls #castAction span{font-size:clamp(9px,2.55vw,13px)}
+ #game #fight #controls #limit{right:0;bottom:calc(var(--cs)*2.46)}
+ #game #bio #epithet{font-size:clamp(13px,3.55vw,19px)}
+ #epithet:before,#epithet:after{display:none}
+ #game.with-cup .edition b{display:none}
+ #game.with-cup .edition{letter-spacing:.04em;font-size:11px}
+ #game #fight[data-phase=intro] #introCard{bottom:22%}
 }

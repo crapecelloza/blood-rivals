@@ -1,4 +1,4 @@
-/* BLOOD RIVALS 0.5. The simulation owns combat time (120 ticks/s).
+/* BLOOD RIVALS 0.6. The simulation owns combat time (120 ticks/s).
    A paused game, including a cinematic, advances no timers. */
 (()=>{
 'use strict';
@@ -31,6 +31,25 @@ const CAST=[
  ['Зарвех','Солнце бездны',129,1.12,.97,'Спецудар полностью обнуляет заряд врага.','reach']
 ].map(([name,special,speed,damage,rate,perk,style],id)=>Object.freeze({id,name,special,speed,damage,rate,perk,style}));
 Object.freeze(CAST);
+
+// Signature attacks use time instead of the X-Ray meter. Range and speed are
+// measured from the release point in world units. Height is above the floor.
+const Arts=Object.freeze([
+ ['hook','Крюк палача','Цепь подтягивает врага вплотную.',7,12,490,390,84],
+ ['spirit','Голодная тень','Дух возвращает до 7 здоровья.',8,12,370,510,83],
+ ['shock','Пробой брони','Разряд оглушает и снимает 20 заряда.',7,13,685,390,93],
+ ['cleaver','Секач','Тяжёлое лезвие наносит 4 урона даже в блок.',7,19,415,340,79],
+ ['dart','Ядовитая игла','Яд наносит ещё 6 урона за 3 секунды.',6,9,605,500,109],
+ ['fire','Пламя горна','Огненный шар поджигает цель ещё на 8 урона.',7,13,425,490,76],
+ ['ice','Ледяное копьё','Сковывает на 0,9 с. Следующий удар разбивает лёд.',9,11,460,465,83],
+ ['mirror','Зеркальный катар','Переносит к врагу перед ударом клинка.',8,15,560,150,90],
+ ['claw','Прыжок стаи','Бросок вперёд и удар когтями с подбросом.',6,16,515,145,78],
+ ['wave','Разлом','Защита от первого простого удара при замахе. Волна подбрасывает врага.',8,16,395,465,13],
+ ['thread','Кровавая нить','Удерживает на месте 1,8 с. Враг может бить и блокировать.',7,12,510,435,88],
+ ['trident','Трезубец бездны','Отбрасывает и забирает до 25 заряда.',9,18,445,510,82]
+].map(([kind,name,desc,cooldown,damage,speed,range,y],id)=>
+ Object.freeze({id,kind,name,desc,cooldown,damage,speed,range,y})));
+const castDuration=.74,castRelease=.425;
 
 // Display the neutral, unmodified timeline in conventional 60 Hz frames.
 // Hit stop, actual contact, perks and special cancels can change real time.
@@ -157,7 +176,8 @@ const person=(id,slot)=>({
  chain:0,glint:0,warning:null,guardTime:0,rest:0,think:0,retreat:0,duck:0,
  lastKind:'',repeated:0,patternTime:0,priorHit:'',parry:0,parryRest:0,riposte:0,
  freeze:0,burn:0,guardHeld:0,link:0,history:[],thrown:false,grabbed:false,recovery:0,spentRage:false,rage:0,
- dash:null,dashRest:0,breaker:null,fatalUsed:false,juggles:0
+ dash:null,dashRest:0,breaker:null,fatalUsed:false,juggles:0,
+ cooldown:0,castWait:0,frozen:0,shock:0,poison:0,bound:0
 });
 class Duel{
   constructor(hero=0,level=0,emit=()=>{},random=Math.random,enemy=hero===0?1:0,options={}){
@@ -178,7 +198,7 @@ class Duel{
     this.units[0].fatalUsed=!!spent;
     this.units[1].rest=.8;this.hold=0;this.time=75;this.winner=-1;this.finished=false;
     this.fin=null;this.last=null;this.queued=null;this.blockHeld=false;
-    this.grab=null;this.units[0].hp=this.startHealth;
+    this.grab=null;this.shots=[];this.units[0].hp=this.startHealth;
     if(this.training)this.resetPractice();
     this.mode('intro');
   }
@@ -203,7 +223,7 @@ class Duel{
     this.queued=null;
     this.breakChain(f);this.breakChain(d);
     f.action=f.dash=d.action=d.warning=null;
-    f.stun=f.glint=f.walk=f.juggles=0;
+    f.stun=f.glint=f.walk=f.juggles=f.frozen=f.shock=f.bound=0;
     f.vy=Math.min(0,f.vy);f.knock=-f.sign*240;
     f.breaker={p:0,duration:.32};
     d.walk=d.guardTime=d.duck=0;d.guard=d.crouch=false;
@@ -212,7 +232,7 @@ class Duel{
     this.emit('breaker',{f,d})
   }
   dash(f,kind){
-    if(f.dashRest||f.action||f.stun||f.y||f.vy||f.breaker||this.queued)return;
+    if(f.dashRest||f.bound||f.action||f.stun||f.y||f.vy||f.breaker||this.queued)return;
     f.dash={kind,p:0,duration:kind==='dash'?.205:.24};
     f.dashRest=.52;
     f.guard=f.crouch=false;f.parry=f.guardHeld=f.walk=0;
@@ -229,6 +249,7 @@ class Duel{
     const [a,b]=this.units;
     Object.assign(a,person(a.id,0),{x:277,energy:100});
     Object.assign(b,person(b.id,1),{x:363,guard:this.dummy==='guard',rest:.8});
+    this.shots.length=0;
     this.queued=this.last=this.grab=null;this.hold=0;this.blockHeld=false;
   }
   // Chain up to four explicit taps. A slide or duplicate event immediately
@@ -242,7 +263,10 @@ class Duel{
     }
     if(move==='breaker'){this.breakCombo();return}
     if(move==='dash'||move==='backdash'){this.dash(f,move);return}
-    if(move==='fatal'){
+    if(move==='cast'){
+      if(f.cooldown||f.action?.kind==='cast')return;
+      for(let q=this.queued;q;q=q.next)if(q.move==='cast')return;
+    }else if(move==='fatal'){
       if(!this.canFatal)return;
     }else if(move!=='jump'&&move!=='throw'&&!Object.hasOwn(moves,move))return;
     const a=f.action;
@@ -281,8 +305,15 @@ class Duel{
   }
   begin(f,kind,tech=null){
     if(kind==='jump'){
-      if(!f.y&&!f.vy){f.vy=403;f.guard=f.crouch=false;this.emit('jump',f)}
+      if(!f.y&&!f.vy&&!f.bound){f.vy=403;f.guard=f.crouch=false;this.emit('jump',f)}
       return;
+    }
+    if(kind==='cast'){
+      if(f.cooldown||f.y||f.vy)return;
+      f.guard=f.crouch=false;f.walk=0;
+      f.repeated=1;f.lastKind=kind;f.patternTime=1.38;
+      f.action={kind,startGap:this.gap,p:0,duration:castDuration,connected:false,swing:false,armor:f.id===9};
+      this.emit('windup',f);return
     }
     const grab=kind==='throw',fatal=kind==='fatal';
     if(grab)kind='punch';
@@ -305,7 +336,7 @@ class Duel{
     f.guard=f.crouch=false;f.walk=0;
     f.repeated=f.lastKind===kind&&f.patternTime>0?f.repeated+1:1;
     f.lastKind=kind;f.patternTime=1.38;
-    f.action={kind,p:0,duration:time,connected:false,swing:false,tech,throw:grab,air,linked,fatal};
+    f.action={kind,startGap:this.gap,p:0,duration:time,connected:false,swing:false,tech,throw:grab,air,linked,fatal};
     this.emit('windup',f);
     if(fatal)this.emit('fatal',f);
   }
@@ -346,7 +377,7 @@ class Duel{
         if(cancel&&f.action)this.emit('cancel',f)
       }
     }
-    if(!f.action&&!f.crouch)f.walk=(Number(!!keys.right)-Number(!!keys.left))*f.speed*clamp(keys.axis??1,.4,1);
+    if(!f.action&&!f.crouch&&!f.bound)f.walk=(Number(!!keys.right)-Number(!!keys.left))*f.speed*clamp(keys.axis??1,.4,1);
   }
   warn(f,kind,duration){
     f.guard=f.crouch=false;f.duck=f.guardTime=0;
@@ -356,12 +387,12 @@ class Duel{
   brain(f,o,dt){
     if(this.training&&this.dummy!=='attack'){
       f.guard=this.dummy==='guard'&&!f.stun;
-      if(!f.stun&&this.gap>89)f.walk=-88;
+      if(!f.stun&&!f.bound&&this.gap>89)f.walk=-88;
       return;
     }
     const l=this.cpu,dist=this.gap,rand=this.rand,style=f.style;
     const pace=l.walk*f.speed/126;
-    f.rest-=dt;f.think-=dt;f.retreat-=dt;f.guardTime-=dt;f.duck-=dt;
+    f.rest-=dt;f.castWait-=dt;f.think-=dt;f.retreat-=dt;f.guardTime-=dt;f.duck-=dt;
     if(f.stun>0||f.juggles)return;
     if(f.action){
       // A confirmed CPU hit can lead into a short, blockable string. A miss
@@ -380,11 +411,21 @@ class Duel{
       if(f.warning.left<=0){
         let kind=f.warning.kind;
         if(kind==='special'&&(f.energy<100||f.y))kind='kick';
+        if(kind==='cast'&&(f.cooldown||f.y||f.vy))kind='kick';
         this.begin(f,kind);
         f.warning=null;f.rest=(l.wait+rand()*.47)*(style==='press'?.81:1)+f.action.duration;
         f.retreat=rand()<(style==='feint'?.78:style==='press'?.12:.35)?f.action.duration+.29:0;
       }
       return;
+    }
+    // A defender sees the missile only after release. Roll once, so an
+    // extra frame on a fast screen cannot make the AI better at blocking it.
+    if(this.level&&this.shots.length){
+      const incoming=this.shots.find(s=>!s.slot&&!s.read&&s.x<f.x);
+      if(incoming&&incoming.age>.13&&(f.x-incoming.x)/incoming.speed<.32){
+        incoming.read=true;
+        if(rand()<(this.level===1?.36:.62))f.guardTime=.39
+      }
     }
     if(f.guardTime>0){f.guard=true;return}
     f.guard=false;
@@ -406,8 +447,16 @@ class Duel{
         f.guard=true;f.guardTime=.33+rand()*.43;return;
       }
     }
-    if(f.retreat>0&&dist<162){f.walk=pace*.82;return}
     const rush=f.energy>=100&&(dist<215||f.id===7);
+    // Keep an approach readable. No instant point-blank casts or repeated
+    // zoning, and prefer the charged attack in its usual range.
+    if(!rush&&!f.cooldown&&!f.y&&!f.vy&&f.rest<=.5&&f.castWait<=0&&dist>158&&
+       dist<=(f.id===7?540:f.id===8?294:Arts[f.id].range+25)&&!o.guard&&o.repeated<2){
+      f.castWait=1.5;
+      if(rand()<[.33,.52,.70][this.level]){this.warn(f,'cast',l.tell);return}
+    }
+    if(f.bound&&dist>128&&!rush){f.guard=true;return}
+    if(f.retreat>0&&dist<162&&!f.bound){f.walk=pace*.82;return}
     const reach=style==='reach'?126:style==='press'?96:112;
     if(o.guardHeld>.9&&dist>82&&!rush){f.walk=-pace;return}
     if(dist>reach&&!rush){f.walk=-pace;return}
@@ -453,21 +502,31 @@ class Duel{
     if(!f.chain)this.breakChain(f);
     if(this.phase==='fight'){
       if(this.training&&f.recovery>0&&(f.recovery-=dt)<=0){
-        f.hp=100;f.rage=f.burn=f.freeze=0;f.spentRage=false;
+        f.hp=100;f.rage=f.burn=f.freeze=f.poison=f.frozen=f.shock=f.bound=0;f.spentRage=false;
       }
       f.rage=Math.max(0,f.rage-dt);
       this.triggerRage(f);
       f.freeze=Math.max(0,f.freeze-dt);
-      if(f.burn>0){
-        const prev=f.burn;
-        f.burn=Math.max(0,f.burn-dt);
-        // Fire drains up to four points but cannot cause an off-screen knockout.
-        if(Math.ceil(f.burn/.4)<Math.ceil(prev/.4)&&f.hp>1)f.hp--;
-      }
+      f.cooldown=Math.max(0,f.cooldown-dt);
+      f.frozen=Math.max(0,f.frozen-dt);
+      f.shock=Math.max(0,f.shock-dt);
+      f.bound=Math.max(0,f.bound-dt);
+      if(f.burn>0)this.drain(f,'burn',dt,.4);
+      if(f.poison>0)this.drain(f,'poison',dt,.5);
     }
     if(f.action){
       const a=f.action,prev=a.p;
       a.p+=dt*(f.freeze?.76:1)/a.duration;
+      if(a.kind==='cast'){
+        if(this.phase!=='fight'){f.action=null;return}
+        if(f.id===8&&!f.bound){
+          const lunge=p=>clamp((p-.14)/.34,0,1);
+          f.x+=f.sign*Math.min(152*(lunge(a.p)-lunge(prev)),Math.max(0,this.gap-78))
+        }
+        if(!a.connected&&a.p>=castRelease)this.fire(f);
+        if(a.p>=1)f.action=null;
+        return
+      }
       const adv=p=>clamp((p-.11)/.34,0,1);
       const technique=a.tech?.type==='skill';
       const advance=a.throw?8:technique?(a.tech.cost===35?46:96):moves[a.kind].advance+(a.linked?21:0);
@@ -479,6 +538,97 @@ class Duel{
       if(!a.swing&&a.p>.24){a.swing=true;this.emit('swing',f)}
       if(a.p>=1){if(!a.connected)this.breakChain(f);f.action=null;}
     }
+  }
+  drain(f,status,dt,period){
+    const prev=f[status];
+    f[status]=Math.max(0,prev-dt);
+    // Damage over time cannot cause an off-screen knockout.
+    if(Math.ceil(f[status]/period)<Math.ceil(prev/period)&&f.hp>1)f.hp--;
+  }
+  fire(f){
+    const art=Arts[f.id];
+    f.action.connected=true;f.action.armor=false;
+    f.cooldown=art.cooldown;
+    if(f.id===7){
+      f.x+=f.sign*Math.max(0,this.gap-105);
+      f.bound=0
+    }
+    const from=f.x+f.sign*Math.min(40,this.gap*.30);
+    const shot={...art,slot:f.slot,sign:f.sign,x:from,from,age:0,travel:0};
+    this.shots.push(shot);
+    this.emit('cast',f,shot)
+  }
+  projectiles(dt){
+    // One cast per fighter can be in flight. Measure the path swept during
+    // this tick rather than relying on a point sample at the destination.
+    for(const s of this.shots){
+      s.age+=dt;s.prev=s.x;
+      s.travel=Math.min(s.range,s.age*s.speed);
+      s.x=s.from+s.sign*s.travel;
+    }
+    if(this.shots.length===2){
+      const [a,b]=this.shots;
+      if(Math.abs(a.y-b.y)<25&&(b.prev-a.prev)*a.sign>=0&&(b.x-a.x)*a.sign<=0){
+        this.shots.length=0;this.hold=.065;
+        this.emit('castClash',a,b);return
+      }
+    }
+    for(let i=this.shots.length-1;i>=0;i--){
+      const s=this.shots[i],f=this.units[s.slot],d=this.units[1-s.slot];
+      const intersects=(d.x-s.prev)*s.sign>=-14&&(d.x-s.x)*s.sign<=14;
+      const clears=d.y>(s.kind==='wave'?18:s.y-11)||d.crouch&&s.y>90;
+      if(intersects&&!clears){
+        this.shots.splice(i,1);
+        this.castHit(f,d,s);
+        if(this.phase!=='fight')return
+      }else if(s.travel>=s.range||s.x<0||s.x>640)this.shots.splice(i,1);
+    }
+  }
+  castHit(f,d,s){
+    const block=!!d.guard,perfect=block&&d.parry>0;
+    const damage=block?(perfect?0:s.kind==='cleaver'?4:0):Math.round(s.damage*(f.slot?this.cpu.scale:1));
+    s.damage=damage;s.perfect=perfect;s.block=block;
+    if(block){
+      this.breakChain(f);
+      d.knock=perfect?0:f.sign*160;
+      if(perfect){d.parry=0;d.riposte=.8}
+      this.charge(d,(perfect?28:12)+(d.id===9?12:0));
+    }else{
+      d.frozen=d.shock=d.riposte=d.guardTime=d.duck=0;
+      d.action=d.dash=d.breaker=d.warning=null;
+      d.crouch=d.thrown=false;d.walk=0;
+      d.hitKind='punch';d.glint=.085;d.stun=.34;d.knock=f.sign*125;
+      if(d.slot)d.rest=Math.max(d.rest,.25);
+      else this.queued=null;
+      this.breakChain(d);
+      f.history.length=0;f.link=0;f.combo++;f.chain=1.15;f.priorHit='cast';
+      this.charge(d,damage+4);this.charge(f,11);
+      switch(s.kind){
+        case 'hook':d.knock=-f.sign*Math.max(0,this.gap-77)*9.5;d.stun=.61;break;
+        case 'spirit':f.hp=Math.min(100,f.hp+Math.min(7,d.hp));break;
+        case 'shock':d.shock=d.stun=.61;this.charge(d,-20);break;
+        case 'cleaver':d.knock=f.sign*470;d.stun=.41;break;
+        case 'dart':d.poison=3;break;
+        case 'fire':d.burn=3.2;d.knock=f.sign*310;break;
+        case 'ice':d.frozen=d.stun=.9;d.freeze=2.2;d.knock=0;break;
+        case 'mirror':d.stun=.50;d.knock=0;break;
+        case 'claw':d.vy=235;d.stun=.46;break;
+        case 'wave':d.vy=315;d.stun=.55;d.hitKind='uppercut';break;
+        case 'thread':d.bound=1.8;d.knock=0;break;
+        case 'trident':{
+          const loss=Math.min(d.energy,25);this.charge(d,-loss);this.charge(f,loss);
+          d.knock=f.sign*735;d.stun=.45;break
+        }
+      }
+      d.stunMax=d.stun;
+    }
+    d.hp=Math.max(this.training?1:0,d.hp-damage);
+    if(damage)d.recovery=s.kind==='dart'||s.kind==='fire'?3.6:2;
+    this.hold=perfect?.091:block?.05:.098;
+    this.last={f,d,kind:'cast',damage,block,perfect,shot:s};
+    this.emit('castHit',f,d,s,block);
+    if(d.hp===0)this.resolve(f.slot);
+    else this.triggerRage(d);
   }
   bounds(){
     const [a,b]=this.units;
@@ -564,11 +714,17 @@ class Duel{
       if(f.rage)extra+=Math.round(power*.2);
     }
     const crush=f.id===3&&kind==='uppercut'&&this.gap<=88;
-    const damage=block?(perfect?0:special||crush?5:0):Math.round(power)+extra;
+    const armored=d.action?.armor&&!block&&!special&&!tech&&!thrown;
+    const damage=block?(perfect?0:special||crush?5:0):armored?Math.ceil((Math.round(power)+extra)*.5):Math.round(power)+extra;
     d.hp=Math.max(this.training?1:0,d.hp-damage);
     if(damage)d.recovery=2;
     action.connected=true;action.clean=!block;f.riposte=0;
-    if(!block){
+    if(armored){
+      d.action.armor=false;d.glint=.055;
+      this.charge(f,gain);this.charge(d,damage+4);
+      this.emit('armor',d,f);
+    }else if(!block){
+      d.frozen=d.shock=0;
       d.stun=d.stunMax=thrown?.6:move.stun;d.action=d.warning=d.dash=d.breaker=null;d.guardTime=d.duck=0;
       d.crouch=false;d.riposte=0;d.thrown=thrown;
       d.knock=f.sign*(thrown?770:move.push*10);
@@ -645,7 +801,7 @@ class Duel{
   }
   collision(f,tolerance=0){
     const d=this.units[1-f.slot],a=f.action;
-    if(!a||a.connected||a.p+tolerance/a.duration<contactStart||a.p>=contactEnd)return false;
+    if(!a||a.kind==='cast'||a.connected||a.p+tolerance/a.duration<contactStart||a.p>=contactEnd)return false;
     if(a.throw)return this.gap<=throwReach&&f.y===0&&d.y===0&&d.stun<=0;
     const kind=a.kind;
     if(kind==='punch'&&d.crouch)return false;
@@ -653,7 +809,7 @@ class Duel{
     return this.gap<=moves[kind].reach&&Math.abs(f.y-d.y)<height
   }
   resolve(w){
-    this.winner=w;
+    this.shots.length=0;this.winner=w;
     if(w>=0)this.wins[w]++;
     this.finished=w>=0&&this.wins[w]===(this.survival?1:2);
     this.queued=null;
@@ -706,11 +862,13 @@ class Duel{
     for(const f of this.units){f.walk=0;this.motion(f,dt)}
     this.player(a,keys,dt);this.brain(b,a,dt);
     for(const f of this.units){
+      if(f.bound)f.walk=0;
       const step=f.walk*dt*(f.freeze?.54:1);
       f.x+=step;
       f.stride+=step*f.sign/11;
     }
     this.bounds();
+    if(this.shots.length){this.projectiles(dt);if(this.hold>0||this.phase!=='fight')return}
     const hitA=this.collision(a),hitB=this.collision(b);
     if(!hitA&&!hitB)return;
     // Four frames at 120 Hz absorb small timing differences on simultaneous taps.
@@ -721,6 +879,7 @@ class Duel{
     else this.impact(f,d,f.action.kind);
   }
 }
+globalThis.Arts=Arts;
 globalThis.FrameData=FrameData;
 globalThis.Techniques=Techniques;
 globalThis.Duel=Duel;

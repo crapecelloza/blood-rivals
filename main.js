@@ -10,7 +10,7 @@ const model=$('#model').getContext('2d',{willReadFrequently:true}),screen=$('#cu
 const move=$('#move'),knob=$('#knob'),roster=$('#roster'),next=$('#next');
 const clamp=(n,min=0,max=1)=>Math.max(min,Math.min(max,n)),rand=Math.random;
 const reduced=matchMedia('(prefers-reduced-motion:reduce)').matches;
-const opts={audio:true,blood:true,shake:!reduced,hints:true,xray:true,music:65,quality:0,stick:100,opacity:100};
+const opts={audio:true,blood:true,shake:!reduced,hints:true,xray:true,voices:85,music:65,quality:0,stick:100,opacity:100};
 let hero=0,enemy=1,arena=0,level=0,view='home',dialog='',duel=null,clock=0,acc=0,last=0,paused=false,tip=0,chainTime=0;
 let width,height,portrait,stageRatio=1,cam=320,zoom=1,flare=0,impactColor='#ff633d',flash='',flashTime=0,bell=false;
 let selected=0,pickingEnemy=false,cup=false,pending=null,activeStage=0,matchStep=0,champion=false;
@@ -23,7 +23,7 @@ try{
  const saved=JSON.parse(localStorage.getItem('br-settings-v1'));
  if(saved){
    for(const k of Object.keys(opts))if(typeof opts[k]==="boolean"&&typeof saved[k]==='boolean')opts[k]=saved[k];
-   for(const [k,min,max] of [['music',0,100],['stick',75,125],['opacity',25,100],['quality',0,2]])
+   for(const [k,min,max] of [['voices',0,100],['music',0,100],['stick',75,125],['opacity',25,100],['quality',0,2]])
      if(Number.isInteger(saved[k]))opts[k]=clamp(saved[k],min,max);
    if(Number.isInteger(saved.hero)&&CAST[saved.hero]&&unlocked(saved.hero))hero=saved.hero;
    if([0,1,2].includes(saved.level))level=saved.level;
@@ -72,7 +72,32 @@ plinth.onpointerdown=e=>{
 };
 plinth.onpointermove=e=>{if(spin?.id===e.pointerId)orbit=spin.from-(e.clientX-spin.x)*5/plinth.clientWidth};
 plinth.onlostpointercapture=()=>{spin=null};
-const taunts=['Твоё имя уже в списке.','Слышишь? Это твой последний крик.','Сбой устраню вручную.','Жернова проголодались.','Твой час уже прошёл.','Ты пахнешь пеплом.','Здесь даже кровь замерзает.','Я был твоей тенью.','Стая ждёт сигнала.','Меня не сдвинуть.','Дёрни за нитку.','Добро пожаловать на дно.'];
+const weapons=['Секира палача','Костяной серп','Разрядные когти','Секач','Игла с ядом','Рукавица горна','Клинок из льда','Зеркальный катар','Когти','Боевой молот','Иглы на алых нитях','Трезубец'];
+const castLabels=['КРЮК','ДУХ','ТОК','СЕКАЧ','ЯД','ОГОНЬ','ЛЁД','КАТАР','КОГТИ','РАЗЛОМ','НИТЬ','БЕЗДНА'];
+const castPaths=[
+ 'M10 5a2 2 0 1 1 4 0a2 2 0 1 1-4 0M12 7v9a4 4 0 0 0 8 0v-4l-3 3M5 10l-2 2 2 2m4-4-2 2 2 2',
+ 'M8 20C-4 9 10 5 17 3Q13 7 19 10Q24 16 15 21l-2-4-3 3M7 12l3 2m4 0 3-2',
+ 'M13 2 4 14h7l-2 8 11-13h-7l3-7z',
+ 'M4 20 18 6M10 6l4-4 8 7c1 4-2 7-5 9l-8-8 3-2',
+ 'M18 3l3 3m-8 0 5 5M3 21l5-5m0-4 6-6 4 4-6 6-4-4zm2 2-2 2',
+ 'M12 2C14 9 4 9 5 16C6 24 19 24 20 15Q20 9 16 7L15 12Q16 4 12 2ZM12 21Q8 18 13 14Q16 19 12 21',
+ 'M12 2v20M3 7l18 10M3 17 21 7M9 4l3 3 3-3M9 20l3-3 3 3M4 11l3-2-1-4M18 5l-1 4 3 2M4 13l3 2-1 4M18 19l-1-4 3-2',
+ 'M2 22l6-6m-4-3 7 7M8 13l2-4 12-7-7 12-4 2zM13 11l4-4',
+ 'M3 19 6 8l5-5-5 11zM9 20l5-12 4-3-4 11zM15 21l5-11 2-2-2 9z',
+ 'M3 21 14 10M9 20 4 15M8 6l5-4 9 9-5 5-9-10zM15 5l-5 4',
+ 'M2 11Q12 1 22 11Q17 16 12 12Q6 6 3 16M5 4l13 17M6 22 19 2',
+ 'M12 22V2l-3 4m3-4 3 4M12 16Q4 14 4 6l3 3m5 7q8-2 8-10l-3 3'
+];
+const castButton=$('#castAction');
+function setCast(id){
+ castButton.style.setProperty('--ac',tints[id]);
+ castButton.querySelector('path').setAttribute('d',castPaths[id]);
+ write(castButton.querySelector('span'),castLabels[id]);
+ castButton.setAttribute('aria-label',Arts[id].name);
+}
+let lineNo=Math.random()<.5?0:1,listenIndex=0;
+function lineFor(id){return sound.lines[id][lineNo]}
+
 const drill=$('#drill'),drillName=drill.querySelector('span'),drillSteps=drill.querySelector('i');
 let mode='duel',dummy=0,run=null,counts=Records.empty(),finishKind='',finalX=320;
 let highlightUntil=0,guideKey='',galleryHero=hero,archiveTab='stats',pinID=0,fromPause=false;
@@ -86,7 +111,7 @@ function musicForView(){
  return duel?.enemy===11?'boss':'fight'
 }
 function prefs(){
- sound.volume(opts.music/100);
+ sound.volume(opts.music/100);sound.voices(opts.voices/100);
  game.style.setProperty('--padScale',opts.stick/100);
  game.style.setProperty('--padOpacity',opts.opacity/100);
  for(const slider of all('[data-slider]')){
@@ -109,8 +134,14 @@ function outfit(){
  button.disabled=!has;
  write(button,!has?'ОБЛИК ЗАКРЫТ':equipped?'ВЕРНУТЬ БАЗОВЫЙ':'НАДЕТЬ ОБЛИК');
  write($('#unlockSkin'),(has?(equipped?'Надет · ':'Доступен · '):'Победи этим бойцом, чтобы открыть ' )+'«'+Costume.names[id]+'»');
- $('#weapon').hidden=!Costume.weapons[id];
- write($('#weapon'),Costume.weapons[id]?'Оружие · '+Costume.weapons[id]:'')
+ write($('#weapon'),'Оружие · '+weapons[id]);
+ const art=Arts[id];
+ $('#artInfo').style.setProperty('--ac',tints[id]);
+ write($('#artInfo strong'),art.name+' · '+castLabels[id]);
+ write($('#artInfo p'),art.desc);
+ write($('#artInfo span'),'Урон '+art.damage+'  ·  Перезарядка '+art.cooldown+' с  ·  Клавиша U');
+ $('#seeDeath').hidden=!unlocked(id);
+ $('#listenLine').disabled=!opts.audio||!opts.voices
 }
 $('#outfit').onclick=()=>{
  if(!career.victories[selected])return;
@@ -229,11 +260,13 @@ function finishPanel(){
 }
 function intro(d){
  const speaker=d.units[(d.round-1)%2],id=speaker.id;
+ setCast(d.hero);
+ if(d.round!==2)lineNo=1-lineNo;
  if(!training()){
    face($('#introCard i'),id);$('#introCard').style.setProperty('--tint',tints[id]);
-   write($('#introCard b'),speaker.name);write($('#introCard span'),taunts[id]);
+   write($('#introCard b'),speaker.name);write($('#introCard span'),lineFor(id));
    $('#entrance').hidden=false;
-   sound.say(id,taunts[id]);
+   sound.say(id,lineFor(id));
  }else $('#entrance').hidden=true;
  title(training()?'ТРЕНИРОВКА':survival()?'БОЙ '+(run.wins+1):'РАУНД '+d.round,1.14);
 }
@@ -264,15 +297,16 @@ function select(id,mute=false){
  });
  syncPin();$('#watch').hidden=!unlocked(id);
  $('#bio').style.setProperty('--tint',tints[id]);
- write($('#heroName'),CAST[id].name);write($('#epithet'),bios[id][0]);
+ write($('#heroName'),CAST[id].name);write($('#epithet'),Arts[id].name);
  write($('#pickTitle'),pickingEnemy?'СОПЕРНИК':'ВЫБЕРИ БОЙЦА');
  next.disabled=!unlocked(id);write(next,next.disabled?'ВЫИГРАЙ ТУРНИР':pickingEnemy?'ВЫБРАТЬ':'ДАЛЕЕ');
  if(!mute){sound.play('select');sound.voice(id,'select')}
 }
 function profile(){
- const f=CAST[selected];face($('#dossier i'),selected);write($('#life'),bios[selected][1]);
+ const f=CAST[selected];face($('#dossier i'),selected);write($('#listenLine'),'РЕПЛИКА');
+ write($('#life'),(selected?bios[selected][0]:'Палач в стальной маске')+'. '+bios[selected][1]);
  write($('#metrics'),'Сила  '+Math.round(f.damage*100)+'   ·   Скорость  '+f.speed+'   ·   Темп  '+Math.round(100/f.rate));
- write($('#skill'),f.special);write($('#perk'),f.perk);outfit();modal('profile')
+ write($('#skill'),'X-Ray · '+f.special);write($('#perk'),f.perk);outfit();modal('profile')
 }
 function resumeButton(){
  const r=book.run;
@@ -332,7 +366,7 @@ function outcome(d){
  if(survival())write($('#progress'),won?'Дальше · '+CAST[run.enemy].name+' · '+run.hp+' здоровья':'Рекорд · '+career.survival);
  if(cup)write($('#progress'),champion?'Зарвех доступен для игры':won?'Следующий соперник — '+CAST[book.run.path[book.run.step]].name:'Путь сохранён до боя '+(matchStep+1)+' из 5');
  write($('#rematch'),survival()?(won?'СЛЕДУЮЩИЙ БОЙ':'НОВАЯ СЕРИЯ'):champion?'НОВЫЙ ТУРНИР':cup&&won?'СЛЕДУЮЩИЙ БОЙ':'РЕВАНШ');
- modal('result');sound.play(won?'win':'loss');sound.voice(d.units[d.winner].id,'win')
+ modal('result');sound.play(won?'win':'loss');if(won)sound.say(-1,'Победа!')
 }
 function clear(){
  dirEdge=dirLast=0;dirTime=-100;
@@ -452,7 +486,7 @@ window.addEventListener('blur',focusLost);
 window.addEventListener('pagehide',()=>{focusLost();sound.suspend(true)});
 window.addEventListener('pageshow',()=>sound.suspend(false));
 document.addEventListener('contextmenu',ev=>{if(view==='fight')ev.preventDefault()});
-const keymap={KeyF:'fatal',KeyB:'breaker',KeyH:'throw',KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',ArrowDown:'down',KeyS:'down',ArrowUp:'jump',KeyW:'jump',KeyJ:'punch',KeyK:'kick',KeyL:'block',KeyI:'special',Space:'block'};
+const keymap={KeyU:'cast',KeyF:'fatal',KeyB:'breaker',KeyH:'throw',KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',ArrowDown:'down',KeyS:'down',ArrowUp:'jump',KeyW:'jump',KeyJ:'punch',KeyK:'kick',KeyL:'block',KeyI:'special',Space:'block'};
 const pad=new Map(all('[data-key]').map(b=>[b.dataset.key,b]));
 function directions(){
  const down=key=>[...contacts.values()].includes(key);
@@ -495,6 +529,7 @@ move.onlostpointercapture=liftFinger;
 for(const type of ['pointerup','pointercancel'])window.addEventListener(type,liftFinger,true);
 function press(id,key){
  if(view!=='fight'||paused||film||contacts.get(id)===key)return;
+ if(key==='cast'&&duel?.units[0].cooldown>0)return;
  if(key==='block'&&duel.canBreak)duel.key('breaker');
  contacts.set(id,key);keys[key]=true;pad.get(key)?.classList.add('held');directions();
  if(keys.down&&key==='kick')duel.key('lowkick',keys);
@@ -516,7 +551,7 @@ for(const [key,b] of pad){
  b.onpointermove=e=>{
    if(!contacts.has(e.pointerId))return;
    const hit=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-key]')?.dataset.key;
-   if(hit&&hit!=='fatal'&&hit!==contacts.get(e.pointerId)){release(e.pointerId);press(e.pointerId,hit)}
+   if(hit&&hit!=='fatal'&&hit!=='cast'&&hit!==contacts.get(e.pointerId)){release(e.pointerId);press(e.pointerId,hit)}
  };
 }
 window.addEventListener('keydown',e=>{
@@ -576,13 +611,25 @@ function startFilm(f,d,preview=false,item=null){
  sound.music('silence');sound.play(film.final?'windup':'xray');
  paintFilm()
 }
+$('#listenLine').onclick=()=>{
+ sound.start();const line=sound.lines[selected][listenIndex++%2];
+ const ok=sound.say(selected,line);if(!ok)listenIndex--;
+ write($('#listenLine'),ok?'ЕЩЁ РЕПЛИКА':'ПОВТОРИТЬ')
+};
+$('#seeDeath').onclick=()=>{
+ if(!unlocked(selected))return;
+ const target=pickingEnemy?hero:enemy===selected?(selected===0?1:0):enemy;
+ modal();startFilm(CAST[selected],CAST[target],true,Finales.list(selected)[0]);film.dossier=true;
+ $('#closePreview').setAttribute('aria-label','Вернуться в досье')
+};
 function endFilm(){
  if(!film)return;
- const preview=film.preview,fromGallery=film.gallery;
+ const preview=film.preview,fromGallery=film.gallery,fromProfile=film.dossier;
  sound.stopFilm();film=null;screen.hidden=true;clear();
  graphics?.hide();theatre.hidden=true;
  $('#home').inert=$('#fight').inert=$('#choose').inert=$('#utilities').inert=!!dialog;
  if(!paused)sound.music(musicForView());
+ if(fromProfile){profile();return}
  if(fromGallery){modal('records');return}
  if(preview)$('#watch').focus({preventScroll:true})
 }
@@ -647,7 +694,7 @@ function cinema(dt){
    sound.play(cue,film.hero);
    if(cue==='crack')sound.voice(film.rival,'hurt',true)
  });
- if(film.final&&before<.4&&film.position>=.4)sound.play(opts.blood?'finish':'ko');
+ if(film.final&&before<.4&&film.position>=.4){sound.art(film.hero,true);sound.play(opts.blood?'finish':'ko')}
  if(film.finished&&!film.preview){endFilm();return}
  paintFilm();
  if(film.finished)syncReel()
@@ -690,7 +737,28 @@ function sparks(){
 }
 function message(s,t=1.1){write(note,s);tip=t}
 function title(s,t){flash=s;flashTime=t}
-function onEvent(name,a,b){
+function onEvent(name,a,b,shot,blocked){
+ if(name==='cast'){
+   sound.art(a.id);message(Arts[a.id].name.toUpperCase(),.69);
+   return
+ }
+ if(name==='castHit'){
+   globalThis.Forge?.castImpact(duel,shot,blocked,clock);
+   sound.play(shot.perfect?'parry':blocked?'guard':'punch');
+   if(!blocked)sound.art(a.id,true);
+   if(shot.perfect&&!b.slot){counts.parries++;message('ИДЕАЛЬНЫЙ БЛОК',.73)}
+   if(!blocked&&!a.slot)counts.maxCombo=Math.max(counts.maxCombo,a.combo);
+   if(!blocked&&[0,3,7,8,11].includes(a.id))splash(shot.x,GROUND-shot.y,a.sign,1.08,-.2);
+   if(!blocked&&(graphics||Arena).hit(shot.x,GROUND-shot.y,1.55)&&!a.slot)counts.props++;
+   bursts.push({tone:tints[a.id],x:shot.x,y:GROUND-shot.y,k:blocked?.51:1.41,s:a.sign,guard:blocked,slope:0,t:0,life:.17,magic:true});
+   return
+ }
+ if(name==='castClash'){
+   for(const projectile of [a,b])globalThis.Forge?.castImpact(duel,projectile,true,clock);
+   counts.clashes++;message('СТОЛКНОВЕНИЕ',.65);sound.play('clash');return
+ }
+ if(name==='armor'){message('БРОНЯ',.44);sound.play('guard');return}
+
  if(name==='phase'){
    $('#entrance').hidden=true;
    if(a!=='fight')clear();finish.hidden=a!=='choice';ctl.hidden=!['intro','fight'].includes(a);
@@ -700,11 +768,11 @@ function onEvent(name,a,b){
      for(const f of b.units)write(side[f.slot].name,f.name);
      sound.play('round');intro(b);
      if(cup)title('БОЙ '+(matchStep+1)+' / 5  ·  РАУНД '+b.round,1.14);
-   }else if(a==='fight'){title('БОЙ!',.46);sound.play('bell');if(!training())sound.say(-1,'Бой!');sound.tension(0)}
+   }else if(a==='fight'){title('БОЙ!',.46);sound.play('bell');if(!training())sound.say(-1,'В бой!');sound.tension(0)}
    else if(a==='ko'){
      sound.play('ko');if(b.winner!==-1&&b.time>0)sound.say(-1,'Нокаут!');title(b.winner===-1?'НИЧЬЯ':b.time===0?'ВРЕМЯ!':'НОКАУТ',1.45)
    }else if(a==='choice'){
-     title('',0);sound.music('silence');sound.play('ready');finishPanel()
+     title('',0);sound.music('silence');sound.play('ready');sound.say(-1,'Добей!');finishPanel()
    }else if(a==='finish'){
      title('',0);sound.music('finish');finalX=clamp((b.units[0].x+b.units[1].x)*.5,160,480);
      parts.length=bursts.length=0;
@@ -768,6 +836,7 @@ function onEvent(name,a,b){
    smash(point.x,GROUND+point.y,Impact.hitStyle(a,tints[f.id]))
  }
  if(name==='shatter'){
+   sound.art(duel.hero,true);
    sound.play(opts.blood?'finish':'ko');
    (graphics||Arena).hit(finalX+40,GROUND-85,3);
    flare=.21
@@ -814,6 +883,28 @@ function ellipse(x,y,w,h,c){
  ctx.fillStyle=c;ctx.beginPath();ctx.ellipse(x,y,w,h,0,0,Math.PI*2);ctx.fill()
 }
 function effects(){
+ if(graphics){
+   ctx.save();ctx.lineCap='round';
+   for(const o of parts){
+     const dark=!!o.z;
+     const r=o.sz*(dark?.36:.29),fade=clamp(o.life*(dark?4:6));
+     const span=dark?.014:.023;
+     ctx.globalAlpha=fade*(dark?.97:.84);
+     ctx.strokeStyle=o.color;
+     ctx.lineWidth=Math.max(.35,r);
+     ctx.beginPath();ctx.moveTo(o.x-o.vx*span,o.y-o.vy*span);ctx.lineTo(o.x,o.y);ctx.stroke();
+     if(dark&&r>.7){ellipse(o.x,o.y,r*.73,r*.72,o.color);ellipse(o.x-.15,o.y-.28,.26,.23,'#ffb8ad')}
+   }
+   for(const o of bursts){
+     if(o.magic||reduced)continue;
+     const w=clamp(1-o.t/o.life),r=(1-w)*15+12;
+     ctx.globalCompositeOperation='lighter';ctx.globalAlpha=w*.42;
+     const glow=ctx.createRadialGradient(o.x,o.y,0,o.x,o.y,r);
+     glow.addColorStop(0,o.tone);glow.addColorStop(1,'#00000000');
+     ctx.fillStyle=glow;ctx.fillRect(o.x-r,o.y-r,r*2,r*2)
+   }
+   ctx.restore();return
+ }
  for(const o of parts){
    ctx.fillStyle=o.color;
    ctx.fillRect(Math.round(o.x),Math.round(o.y),o.sz,o.sz);
@@ -827,7 +918,7 @@ function effects(){
 }
 function aimAtOpponent(f){
  const a=f.action;
- return a?.contact||(a&&!a.connected?fighterContact(f,duel.units[1-f.slot],a.kind):null)
+ return a?.contact||(a&&a.kind!=='cast'&&!a.connected?fighterContact(f,duel.units[1-f.slot],a.kind):null)
 }
 function body(f,pose,t=0,x=f.x,y=GROUND-f.y){
  drawFighter(ctx,f.id,x,y,f.sign,pose,t,clock,opts.blood?f.hp:100,{
@@ -863,6 +954,7 @@ function renderUnit(f){
  if(f.warning){body(f,f.warning.kind==='throw'?'punch':f.warning.kind,.13*(1-f.warning.left/f.warning.span));return}
  if(f.action){
    const a=f.action;
+   if(a.kind==='cast'){body(f,'punch',a.p);return}
    if(!reduced)Impact.ribbon(ctx,f,aimAtOpponent(f),GROUND,tints[f.id]);
    if(a.kind==='special'&&a.p<.64&&!reduced){
      if(!lite)for(let i=2;i>0;i--){ctx.globalAlpha=.26-i*.077;body(f,a.kind,Math.max(0,a.p-i*.043),f.x-i*13*f.sign)}
@@ -924,7 +1016,8 @@ function render(dt){
      ellipse(f.x,GROUND+1,60-f.y*.23,6,'#11051996');ellipse(f.x,GROUND,41-f.y*.1,3,'#0e0618b3')
    }
    const front=a.action?a:b;
-   renderUnit(front===a?b:a);renderUnit(front)
+   renderUnit(front===a?b:a);renderUnit(front);
+   for(const s of duel.shots){ellipse(s.x,GROUND-s.y,14,7,tints[s.id]);ellipse(s.x,GROUND-s.y,8,4,'#fffbdd')}
  }
  Arena.front(ctx,lite,reduced);
  effects();ctx.setTransform(1,0,0,1,0,0);
@@ -935,6 +1028,11 @@ function render(dt){
  block.classList.toggle('escape',duel.canBreak);
  write(block.querySelector('span'),duel.canBreak?'СБИТЬ':'БЛОК');
  $('#limit').hidden=!duel.canFatal;
+ const wait=a.cooldown||0;
+ castButton.classList.toggle('reloading',wait>0);
+ castButton.setAttribute('aria-disabled',String(wait>0));
+ write(castButton.querySelector('i'),wait?String(Math.ceil(wait)):'');
+ if(wait)castButton.style.setProperty('--fill',Math.floor(360*(1-wait/Arts[a.id].cooldown))+'deg');
  if(phase==='intro'&&t>1.38&&!bell){bell=true;title('ГОТОВ?',.42)}
  write(callout,flash);
  updateDrill(a);
@@ -947,7 +1045,7 @@ function render(dt){
    s.fill.style.transform=hp;s.trail.style.transform=hp;
    s.hp.classList.toggle('danger',f.hp<=25);
    s.hp.parentNode.classList.toggle('rage',f.rage>0);
-   write(s.hp.parentNode.querySelector('small'),f.rage>0?'ЯРОСТЬ':f.slot?(training()?dummyText[dummy].toUpperCase():'CPU'):'ТЫ');
+   write(s.hp.parentNode.querySelector('small'),f.frozen?'ЛЁД':f.burn?'ОГОНЬ':f.shock?'ШОК':f.bound?'ПУТЫ':f.poison?'ЯД':f.rage>0?'ЯРОСТЬ':f.slot?(training()?dummyText[dummy].toUpperCase():'CPU'):'ТЫ');
    s.charge.style.transform='scaleX('+f.energy/100+')';
    s.energy.classList.toggle('full',f.energy===100);
    s.dots.forEach((v,i)=>v.classList.toggle('won',duel.wins[f.slot]>i));

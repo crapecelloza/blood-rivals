@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>BLOOD RIVALS 0.5 — OSW</title>
+<title>BLOOD RIVALS 0.6 — OSW</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#100815">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -11,9 +11,10 @@
 <link rel="preload" href="faceoff.webp" as="image">
 <link rel="preload" href="portraits.webp" as="image" fetchpriority="low">
 <link rel="preload" href="stages.webp" as="image" fetchpriority="low">
+<link rel="preload" href="voices.mp3?v=06" as="fetch" crossorigin>
 <link rel="icon" href="mark.svg">
-<link rel="stylesheet" href="game.css?v=05">
-<link rel="stylesheet" href="depth.css?v=05">
+<link rel="stylesheet" href="game.css?v=06">
+<link rel="stylesheet" href="depth.css?v=06">
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
@@ -51,7 +52,7 @@
       <div id="homeLinks"><button class="quiet" id="guide"><svg><use href="#pad"/></svg>КАК ИГРАТЬ</button><button class="quiet" id="archive"><svg><use href="#cup"/></svg>КОЛЛЕКЦИЯ</button></div>
     </div>
     <div class="age">18+</div>
-    <div class="edition"><b>2.5D</b> V 0.5</div>
+    <div class="edition"><b>2.5D</b> V 0.6</div>
     <button id="resumeCup" hidden></button>
   </section>
   <section id="choose" class="view">
@@ -115,6 +116,7 @@
         <div id="stick"><div id="knob"></div></div><small>W A S D</small>
       </div>
       <div id="actions">
+        <button id="castAction" data-key="cast" aria-label="Личный приём"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span></span><i></i><small>U</small></button>
         <button id="limit" data-key="fatal" hidden><svg><use href="#bolt"/></svg><span>ШАНС</span><small>F</small></button>
         <button data-key="throw"><svg><use href="#grab"/></svg><span>ЗАХВАТ</span><small>H</small></button>
         <button data-key="block"><svg><use href="#shield"/></svg><span>БЛОК</span><small>L</small></button>
@@ -158,6 +160,7 @@
         <div><b>Джойстик</b><p>Веди вбок для шага, вверх для прыжка, вниз для приседания. Дважды толкни вбок для рывка. На клавиатуре — WASD, для рывка дважды нажми A или D.</p></div>
         <div><b>Комбо</b><p>На выборе бойца нажми «Комбо» и закрепи серию. Удары рукой (J) и ногой (K) в присяде дают апперкот и подсечку.</p></div>
         <div><b>Захват и бросок</b><p>Вплотную нажми «Захват» (H). Если схватили тебя, быстро нажми ту же кнопку, чтобы вырваться.</p></div>
+        <div><b>Личный приём</b><p>Нажми цветную кнопку над «Ногой» (U). У каждого бойца своя сила. После удара на кнопке появится время до следующего применения. Подробности есть в досье.</p></div>
         <div><b>Спецприёмы</b><p>Удерживай джойстик вниз или вперёд и жми кнопку молнии (I). Без направления при полном заряде сработает X-Ray.</p></div>
         <div><b>Прерывание комбо</b><p>Когда пропустишь второй удар подряд, нажми подсвеченный «Блок» (L), чтобы отбросить соперника. Стоит 50 заряда.</p></div>
         <div><b>Последний шанс</b><p>При 30 здоровья или меньше появляется кнопка «Шанс» (F). Удар не тратит заряд. Одна попытка за матч, даже если промахнёшься.</p></div>
@@ -170,13 +173,17 @@
       </div>
       <div id="dossier" hidden>
         <i class="face"></i><div id="life"></div>
+        <div id="samples"><button id="listenLine">РЕПЛИКА</button><button id="seeDeath">▶ FATALITY</button></div>
         <div id="metrics"></div>
         <strong id="skill"></strong><p id="perk"></p>
-        <div id="weapon"></div><button class="ghost" id="outfit"></button><p id="unlockSkin"></p>
+        <div id="weapon"></div>
+        <div id="artInfo"><strong></strong><p></p><span></span></div>
+        <button class="ghost" id="outfit"></button><p id="unlockSkin"></p>
       </div>
       <div id="replaceRun" hidden><p>Новый турнир заменит сохранённый путь. Можно вернуться в меню и продолжить старый.</p><button id="restartCup" class="primary">НАЧАТЬ ЗАНОВО</button></div>
       <div id="settings" hidden>
         <button data-opt="audio">Звук <span></span></button>
+        <label>Голоса<input aria-label="Громкость голосов" data-slider="voices" type="range" min="0" max="100" step="5"><output></output></label>
         <label>Музыка<input aria-label="Громкость музыки" data-slider="music" type="range" min="0" max="100" step="5"><output></output></label>
         <label>Размер джойстика<input aria-label="Размер джойстика" data-slider="stick" type="range" min="75" max="125" step="5"><output></output></label>
         <label>Видимость джойстика<input aria-label="Видимость джойстика" data-slider="opacity" type="range" min="25" max="100" step="5"><output></output></label>
@@ -207,20 +214,20 @@
     </section>
   </div>
 </main>
-<script src="fighters.js?v=05"></script>
-<script src="combat.js?v=05"></script>
-<script src="sound.js?v=05"></script>
-<script src="logo.js?v=05"></script>
-<script src="bone.js?v=05"></script>
-<script src="ritual.js?v=05"></script>
-<script src="league.js?v=05"></script>
-<script src="cinema.js?v=05"></script>
-<script src="impact.js?v=05"></script>
-<script src="arena.js?v=05"></script>
-<script src="finales.js?v=05"></script>
-<script src="moves.js?v=05"></script>
-<script src="records.js?v=05"></script>
-<script src="forge.js?v=05"></script>
-<script src="main.js?v=05"></script>
+<script src="fighters.js?v=06"></script>
+<script src="combat.js?v=06"></script>
+<script src="sound.js?v=06"></script>
+<script src="logo.js?v=06"></script>
+<script src="bone.js?v=06"></script>
+<script src="ritual.js?v=06"></script>
+<script src="league.js?v=06"></script>
+<script src="cinema.js?v=06"></script>
+<script src="impact.js?v=06"></script>
+<script src="arena.js?v=06"></script>
+<script src="finales.js?v=06"></script>
+<script src="moves.js?v=06"></script>
+<script src="records.js?v=06"></script>
+<script src="forge.js?v=06"></script>
+<script src="main.js?v=06"></script>
 </body>
 </html>

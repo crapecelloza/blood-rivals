@@ -193,6 +193,12 @@ function show(el,id,pinned,onChoose){
      panel.append(table);return
    }
    const special=page===1;
+   if(special){
+     const art=Arts[id];
+     const row=node('div','mb-rule signatureNote');
+     row.append(node('b','',art.name+' · U'),node('p','',art.desc+' Урон '+art.damage+'. Перезарядка '+art.cooldown+' с. Заряд X-Ray не тратится.'));
+     panel.append(row)
+   }
    const note=special
      ?'Удерживай направление и нажми молнию (I). Для X-Ray отпусти джойстик. Удары и блоки пополняют заряд.'
      :'Бей вплотную, слева направо, по три нажатия в секунду. Для удара со знаком «+» удерживай джойстик внизу. Промах прервёт серию.';

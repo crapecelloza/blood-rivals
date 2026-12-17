@@ -1,4 +1,4 @@
-/* BLOOD RIVALS · Web Audio score and effects. No downloads or autoplay. */
+/* BLOOD RIVALS · Web Audio score and effects. Local voice bank, no autoplay. */
 (() => {
   'use strict';
   let ctx, bed, duck, fx, cinema, noise, bass, pad, lead;
@@ -13,7 +13,6 @@
     const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
     if (!AC) return;
     ctx = new AC({latencyHint:'interactive'});
-    try{globalThis.speechSynthesis?.getVoices()}catch{}
     // Saturation on the sum catches stacked impacts and the loudest transients.
     const soft = ctx.createWaveShaper();
     soft.curve = Float32Array.from({length:2049}, (_,i) => .93 * Math.tanh(1.48*(i/1024-1)));
@@ -22,6 +21,7 @@
     bed = ctx.createGain(); bed.gain.value = 0; bed.connect(duck);
     fx = ctx.createGain(); fx.gain.value = .87; fx.connect(soft);
     cinema = ctx.createGain(); cinema.connect(fx);
+    setupDub();
     noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const data = noise.getChannelData(0);
     for (let i=0; i<data.length; ++i) data[i] = Math.random()*2-1;
@@ -385,7 +385,7 @@
   const bpm={menu:72,select:103,fight:146,boss:117,finish:80};
   const battle=()=>battleName(mode);
   const unit=n=>Number.isFinite(n)?Math.max(0,Math.min(1,n)):0;
-  let amount=.65,heat=0,lastTrack='',spoken=null;
+  let amount=.65,heat=0,lastTrack='';
   function schedule() {
     if(!active()||!amount||mode==='silence'||mode==='finish'||ctx.state!=='running')return;
     const step=15/bpm[mode],now=ctx.currentTime;
@@ -446,7 +446,7 @@
     g.setTargetAtTime(1,t+duration,.052);
   }
   function stopFilm() {
-    cut(cinema,.012);
+    cut(cinema,.012);if(effortBus)cut(effortBus,.012);
     for (const key of ['xray','crack','splinter']) recent.delete(key);
   }
   function play(name, detail) {
@@ -467,13 +467,6 @@
       ping(delay,302,.073,.29*power,'triangle',.36);
       air(delay,.061,.67*power,4650,720);
       air(delay+.014,.119,.45*power,980,240);
-    };
-    const grunt = (delay,len,base) => {
-      for (const [formant,v] of [[660,.33],[1190,.24],[2450,.12]]) {
-        tone(fx,t+delay,'sawtooth',base,base*.57,len,v,.014,.27,0,
-          ['bandpass',formant,formant*.67,3.8]);
-      }
-      air(delay+.006,len,.19,1660,630,1.2,.018);
     };
     // The lower tone carries the mass, the short pitched knock survives phone speakers.
     const thud = (freq,len,power) => {
@@ -512,7 +505,7 @@
         break;
       case 'rage':
         accent(t,.47,.23);
-        grunt(.027,.421,94);
+        air(.028,.22,.21,736,190,.87,.024);
         ping(.006,67,.63,.36,bass,1.66,.08,.56);
         ping(.03,69,.81,.25,pad,1.69,.13,.69,.32);
         air(.04,.69,.27,290,2010,.67,.156,-.33);break;
@@ -577,13 +570,13 @@
         ping(0,118,.57,.45,'triangle',.52); chime(0,277,.18,.77);
         air(0,.45,.28,270,2400,.8,.093); break;
       case 'bell':
-        air(0,.042,.38,7510,1850); chime(0,742,.29,1.12); chime(.078,747,.13,.87); break;
+        air(0,.042,.38,7510,1850); chime(0,742,.109,.74); chime(.078,747,.053,.5); break;
       case 'jump':
         air(0,.19,.34,460,2100,1.26,.033); ping(0,119,.14,.14,'triangle',2,.016); break;
       case 'windup':
         // Rising energy before a special, including misses and blocks.
-        ping(0,73,.331,.24,bass,2.4,.039,.48);
-        ping(.062,235,.264,.14,lead,2.6,.062,.61);
+        ping(0,68,.39,.2,'sine',1.35,.04,.5);
+        air(.04,.31,.22,1440,4770,1.67,.11);
         air(.044,.276,.29,440,3400,1.12,.063); break;
       case 'whoosh':
         // Swing starts at .24 of the move, contact at .423. Peak just before contact.
@@ -649,7 +642,7 @@
         air(.113,.195,.18,2370,285,.89,.009,.36); break;
       case 'finish':
         crush(0,1.11); air(0,.73,.32,3800,240);
-        ping(0,122,.94,.52,bass,.29); grunt(.034,.49,156);
+        ping(0,114,.73,.47,'sine',.31); air(.033,.32,.19,826,160,.85,.029);
         wet(.059,1.02); crush(.232,.68); chime(.24,168,.17,1.4); break;
       case 'ko':
         ping(0,161,.68,.49,bass,.27); air(0,.44,.49,2300,260);
@@ -661,118 +654,112 @@
     }
   }
 
-  // Fundamental, three moving formants, roughness, breath and vibrato rate.
-  // Non-verbal performances synthesized locally from glottal pulses and air.
-  const masks = [
-    [ 85, 503,1050,2090,.052,.21, 21], // Вархейн, железная маска
-    [ 66, 411, 941,1930,.089,.29, 15], // Некзар
-    [126, 692,1500,3180,.004,.08, 29], // Кайрекс
-    [102, 797,1140,2190,.065,.37, 26], // Моргат
-    [147, 465,2070,3280,.017,.52,  8], // Севрис
-    [ 72, 709,1350,2410,.107,.46, 34], // Азракор
-    [111, 378,1295,2880,.031,.18, 12], // Велькрис
-    [154, 371,1635,3465,.018,.60,  5], // Найвэн
-    [ 91, 652,1060,1790,.136,.37, 19], // Гравок
-    [ 61, 442, 827,2370,.041,.19, 17], // Драгмор
-    [241, 837,1835,3050,.027,.12,  7], // Иштара
-    [ 52, 309, 697,1470,.084,.29, 11]  // Зарвех
+  // One local, pre-rendered voice bank. Only audio is shipped to the player.
+  // Cues are timestamped in seconds, so iOS can resample at any mix rate.
+  const cues={"0_0":[0.0,0.9255],"0_1":[1.0285,1.15821],"1_0":[2.28971,1.39871],"1_1":[3.79142,1.44788],"2_0":[5.34229,1.18213],"2_1":[6.62742,0.74587],"3_0":[7.47629,1.30758],"3_1":[8.88687,1.26963],"4_0":[10.2595,1.03988],"4_1":[11.40237,1.14475],"5_0":[12.65012,1.49867],"5_1":[14.25179,1.45596],"6_0":[15.81075,0.87771],"6_1":[16.79146,1.39642],"7_0":[18.29087,1.18663],"7_1":[19.5805,1.25183],"8_0":[20.93533,1.20983],"8_1":[22.24817,1.49737],"9_0":[23.84854,1.33167],"9_1":[25.28321,1.153],"10_0":[26.53921,1.36933],"10_1":[28.01154,1.20388],"11_0":[29.31842,1.07883],"11_1":[30.50025,1.29433],"12_0":[31.89758,0.99342],"12_1":[32.994,1.087],"12_2":[34.184,0.99554],"12_3":[35.28254,1.00212],"g0_0":[36.38767,0.49208],"g0_2":[36.98275,0.45192],"g1_0":[37.53767,0.48896],"g1_2":[38.12962,0.45842],"g2_0":[38.69104,0.495],"g2_2":[39.28904,0.42458],"g3_0":[39.81663,0.5415],"g3_2":[40.46113,0.47608]};
+  const lines=[
+    ['На колени.','Одним ударом.'],['Ты слышишь их?','Твой голос мой.'],
+    ['Цель захвачена.','Контакт!'],['Точил для тебя.','Дай-ка шею.'],
+    ['Пульс частит.','Дыши глубже.'],['Сгори дотла!','Останется пепел.'],
+    ['Замри.','Почувствуй холод.'],['Смотри сюда.','Я уже здесь.'],
+    ['Чую страх.','Стая голодна.'],['Стой на месте.','Пробуй пробить.'],
+    ['Дёрни за нитку.','Ты моя кукла.'],['Склонись.','Бездна ждёт.'],
+    ['В бой!','Нокаут!','Добей!','Победа!']
   ];
-  const calls = {
-    select:[.35,1.06,1.29,.70,.72,.10],
-    intro:[.75,.72,1.31,.58,.91,.35],
-    hurt:[.241,1.66,1.42,.84,.83,.079],
-    win:[.98,.93,1.66,.71,.99,.42],
-    special:[.482,.85,1.77,1.03,1,.49]
-  };
-  function character(id,kind='select',inFilm=false) {
-    if (!active() || live.size>99 || !Number.isInteger(id) || !masks[id] || !Object.prototype.hasOwnProperty.call(calls,kind)) return;
-    const t=ctx.currentTime+.006, bus=inFilm?cinema:fx;
-    const gate='v'+id+kind;
-    if(t-(recent.get(gate)??-1)<(kind==='hurt'?.105:.185))return;
-    recent.set(gate,t);
-    const [base,a,b,c,rough,air,rate]=masks[id];
-    const [length,first,peak,last,level,crest]=calls[kind];
-    const d=length*rand(.96,1.04), f=base*rand(.944,1.061);
-    const pol=id%2===0?-1:1, long=kind==='intro'||kind==='win';
-    const pitch=(q)=> {
-      const curve=q<crest?first+(peak-first)*Math.sin(1.5708*q/crest):
-        peak+(last-peak)*Math.pow((q-crest)/(1-crest),.71);
-      return curve*f*(1+rough*Math.sin(q*rate*d*6.283)+.012*Math.sin(q*19));
-    };
-    const steps=Math.ceil(d*rate*3.1)+5;
-    const hzCurve=Array.from({length:steps},(_,i)=>pitch(i/(steps-1)));
-    const soft=id===7||id===4;
-    [a,b,c].forEach((frequency,i)=>{
-      const o=ctx.createOscillator();
-      o.type=(id===2||id===10)?'square':'sawtooth';
-      const ratio=i===1?1.007:i===2?.99:1;
-      o.frequency.setValueAtTime(hzCurve[0]*ratio,t);
-      for(let j=1;j<steps;j++)o.frequency.linearRampToValueAtTime(hzCurve[j]*ratio,t+d*j/(steps-1));
-      const q=id===2?7.4:soft?5.4:3.1+i*.82;
-      const end=frequency*(kind==='special'?1.29:kind==='win'?1.06:.71);
-      voice(bus,o,t,d,[.57,.38,.28][i]*level*(soft?.67:1),d*.055,.23+crest*.48,
-        ['bandpass',frequency,end,q],i*.051*pol);
-    });
-    hiss(bus,t,d*.95,air*level,c,a*1.27,1.23,.013,pol*.08);
-    tone(bus,t,'triangle',f*first,f*last,d,.125*level,.019,.23);
-    const shade=(dt,frequency,ratio,vol,len,wave='sine',pan=0)=>
-      tone(bus,t+dt,wave,frequency,frequency*ratio,d*len,level*vol,.006,.28,pan);
-    switch(id){
-      case 0:
-        shade(.027,349,.91,.103,1.04);shade(.051,685,.91,.054,.78);break;
-      case 1:
-        shade(.025,f*1.48,.57,.181,1.2,bass,-.32);shade(.098,f*2.08,.7,.123,1.07,pad,.32);break;
-      case 2:
-        for(let i=0;i<4;i++)shade(i*d*.164,i%2?862:579,1.09,.085,.139,'square',i%2?.31:-.31);break;
-      case 3:
-        hiss(bus,t+.042,.141,.32,657,234,.54);shade(d*.41,149,.44,.151,.64,bass);break;
-      case 4:
-        shade(0,1710,.63,.055,.83);hiss(bus,t+d*.28,d*.81,.38,2681,671,1.85,.022,.28);break;
-      case 5:
-        for(let i=0;i<4;i++)hiss(bus,t+i*d*.176,.124,.215,rand(1020,4710),361,.69,.005,rand(-.4,.4));
-        break;
-      case 6:
-        [918,1375,1839].forEach((a,i)=>shade(i*.037,a,.984,.067/(i+1),1.2,'sine',i?.36:-.36));break;
-      case 7:
-        shade(.083,261,1.26,.072,1.23,pad,-.41);shade(.157,269,1.19,.067,1.3,pad,.41);break;
-      case 8:
-        shade(.017,f*1.66,.46,.213,1.17,bass);
-        if(long)shade(.12,248,1.69,.097,.87,pad);break;
-      case 9:
-        shade(.017,122,.64,.162,1.16,bass);shade(.03,483,.924,.074,1.08);break;
-      case 10:
-        [1,1.188,1.587].forEach((a,i)=>shade(i*d*.125,521*a,1.021,.067,.65,lead,i?.21:-.21));break;
-      case 11:
-        shade(.016,58,.65,.263,1.25,bass);
-        shade(.061,108,.61,.189,1.17,pad,-.38);shade(.139,113,.61,.177,1.14,pad,.38);break;
+  let clips=null,loading=false,spokenLevel=.86,lineBus=null,effortBus=null;
+  function setupDub(){
+    lineBus=ctx.createGain();effortBus=ctx.createGain();
+    lineBus.gain.value=effortBus.gain.value=spokenLevel;
+    lineBus.connect(fx);effortBus.connect(fx);
+    loadDub()
+  }
+  function loadDub(){
+    if(loading||clips||!ctx.decodeAudioData||typeof fetch!=='function')return;
+    loading=true;
+    fetch('voices.mp3?v=06').then(r=>{
+      if(!r.ok)throw Error('voice bank');
+      return r.arrayBuffer()
+    }).then(b=>ctx.decodeAudioData(b)).then(recording=>{clips=recording}).catch(()=>{}).finally(()=>{loading=false});
+  }
+  function voices(level){
+    spokenLevel=unit(level);
+    if(!ctx||!lineBus)return;
+    for(const bus of [lineBus,effortBus]){
+      bus.gain.setTargetAtTime(spokenLevel,ctx.currentTime,.012);
+      if(!spokenLevel)cut(bus)
     }
   }
-
-  // Use only Russian voices marked as resident on the device. When speech is
-  // missing or blocked by iOS, the same caption is backed by a fighter growl.
   function stopSpeech(){
-    if(!spoken)return;
-    const u=spoken;spoken=null;
-    u.onend=u.onerror=null;
-    try{globalThis.speechSynthesis?.cancel()}catch{}
+    if(lineBus)cut(lineBus,.016);
+    if(effortBus)cut(effortBus,.016)
+  }
+  function clip(key,level,speed,bus){
+    const cue=cues[key];
+    if(!active()||!spokenLevel||!clips||!bus||!cue)return false;
+    const [offset,length]=cue,src=ctx.createBufferSource(),start=ctx.currentTime+.008;
+    src.buffer=clips;
+    src.playbackRate.value=speed;
+    voice(bus,src,start,length/speed,level,.014,.84,null,0,offset);
+    return true
   }
   function say(id,line){
-    if(!active()||!line)return false;
-    const fallback=()=>id===-1?play('round'):character(id,'intro');
+    const hero=id<0?12:id;
+    const index=lines[hero]?.indexOf(line)??-1;
+    if(index<0||!active()||!spokenLevel)return false;
+    if(!clips){loadDub();return false}
     stopSpeech();
-    try{
-      const engine=globalThis.speechSynthesis;
-      const voices=engine?.getVoices().filter(v=>v.localService&&/^ru\b/i.test(v.lang))||[];
-      if(!voices.length||engine.speaking||engine.pending){fallback();return false}
-      const u=new SpeechSynthesisUtterance(String(line));
-      u.voice=voices[(id+1)%voices.length];u.lang=u.voice.lang;
-      u.pitch=id<0?.65:Math.min(1.22,.42+(masks[id]?.[0]||94)/280);
-      u.rate=Math.min(1.48,1.02+Math.max(0,u.text.length-15)*.024);
-      u.volume=.84;
-      u.onend=()=>{if(spoken===u)spoken=null};
-      u.onerror=()=>{if(spoken===u){spoken=null;if(active())fallback()}};
-      spoken=u;engine.speak(u);return true
-    }catch{spoken=null;fallback();return false}
+    const key=hero+'_'+index;
+    accent(ctx.currentTime,.38,cues[key][1]*.83);
+    return clip(key,hero===12?.93:.83,1,lineBus)
+  }
+  function character(id,kind,inFilm=false){
+    if(!active()||!spokenLevel||!clips||!Number.isInteger(id)||!lines[id])return;
+    // Leave selection and victory uncluttered. Effort is quiet and short.
+    if(kind!=='special'&&kind!=='hurt')return;
+    const t=ctx.currentTime;
+    if(t-(recent.get('breath')??-3)<.66)return;
+    recent.set('breath',t);
+    const actor=id===10?3:[0,1,1,2,2,0,1,2,0,0,3,1][id];
+    const speed=[.9,.8,1.14,.91,1,.94,1.1,1.07,.82,.78,1,.77][id]*rand(.96,1.13);
+    clip('g'+actor+(kind==='hurt'?'_2':'_0'),inFilm?.29:.21,speed,effortBus)
+  }
+  // Release and contact have distinct transients. No electronic voice tones.
+  function art(id,impact=false){
+    if(!active()||live.size>100)return;
+    const t=ctx.currentTime+.007;
+    const wind=(delay,d,v,f,to,q=.8)=>hiss(fx,t+delay,d,v,f,to,q,.012);
+    const hit=(delay,d,v,f,to)=>tone(fx,t+delay,'sine',f,to,d,v,.003,.15);
+    const level=impact?1:.73;
+    const metal=(freq,n,decay,m=.12)=>{
+      for(let j=0;j<n;j++){
+        const f=freq*rand(.94,1.11);
+        hit(.026*j,decay*rand(.7,1.1),m*level/(1+j*.35),f,f*.944);
+        wind(.026*j,.033,.24*level/(1+j*.35),4890,1720,1.24)
+      }
+    };
+    if(impact){accent(t,.43,.115);hit(0,.27,.39,158,47);wind(0,.139,.45,890,160)}
+    switch(id){
+      case 0:metal(1290,impact?3:7,.14);metal(2660,3,.12,.064);wind(.02,.23,.35,890,3100);break;
+      case 1:case 7:case 11:
+        wind(0,.47,.42,160,1970,2.1);wind(.11,.47,.28,2750,310,1.64);
+        hit(.005,.36,.25,id===11?88:261,id===11?42:66);hit(.024,.34,.15,144,id===7?411:51);break;
+      case 2:
+        for(let i=0;i<6;i++)wind(i*.033,.057,.51-i*.055,6700,380);
+        hit(.004,.164,.35,289,52);break;
+      case 3:case 8:case 10:
+        wind(0,.29,.45,570,3600);wind(.06,.13,.32,3670,510,1.38);
+        metal(id===3?570:id===8?1760:2670,3,id===10?.33:.20,.095);break;
+      case 4:wind(0,.25,.5,6700,510);wind(.034,.32,.28,1700,4910,1.75);break;
+      case 5:
+        hit(0,.438,.46,132,34);wind(0,.63,.66,930,164);wind(.039,.44,.28,3900,670);
+        for(let i=0;i<7;i++)wind(.053*i,.037,rand(.10,.24),rand(2800,5700),380);break;
+      case 6:
+        wind(.003,.39,.39,7730,1560);
+        [1375,2560,2280,3120,4670].forEach((f,i)=>hit(.028*i,.45-i*.029,.105,f,f*.985));break;
+      case 9:
+        hit(0,.53,.58,119,38);wind(0,.420,.71,730,108);metal(372,2,.52);
+        for(let i=0;i<5;i++)wind(.06*i,.09,.38,1760,530);break;
+    }
   }
 
   function sync(force=false) {
@@ -793,6 +780,6 @@
     start() { started=true; sync(); },
     setEnabled(on) { if (enabled!==!!on) { enabled=!!on; sync(true); } },
     suspend(on) { if (paused!==!!on) { paused=!!on; sync(true); } },
-    music, volume, tension, play, stopFilm, say, voice:character
+    music, volume, tension, play, stopFilm, say, voice:character, voices, lines, art
   };
 })();
