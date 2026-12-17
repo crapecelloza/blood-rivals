@@ -1,0 +1,83 @@
+/* BLOOD RIVALS • 0.5 */
+.edition b{border:1px solid #e8c17e8c;padding:.24em .44em;color:#ffdea6;letter-spacing:.08em;margin-right:.45em;background:#10071391}
+#game .edition{display:flex;align-items:center;gap:.3em}
+#classicLink{display:block;color:#ffdc9b;padding:.58em .1em;font-size:16px;text-underline-offset:.18em}
+#rendererInfo{color:#d8c8c0;margin-top:.85em;font:500 14px system-ui}
+#game[data-graphics] #pedestal{cursor:grab;touch-action:none}
+#game[data-graphics] #pedestal:active{cursor:grabbing}
+#pedestal .orbit{display:none}
+#game[data-graphics] .orbit{position:absolute;bottom:2%;left:0;display:grid;place-items:center;gap:0;opacity:.76;line-height:1;font-size:12px;letter-spacing:.05em}
+.orbit svg{width:30px;height:17px}
+#pedestal:before{filter:blur(.6px)}
+#pedestal #volume{position:relative;width:100%;height:100%;display:block}
+#game[data-graphics] #world,#stage>#volume,#stage>#impactLayer,#cut>#volume,#cut>#impactLayer,#theatre{position:absolute;inset:0;translate:none;transform:none;width:100%;max-height:none;height:100%;pointer-events:none;image-rendering:auto}
+#game[data-graphics][data-view=fight] #sky{position:absolute;inset:0;translate:none;width:100%;height:100%;max-height:none;mask-image:none;filter:brightness(.7) saturate(.87)}
+#game[data-graphics=software][data-view=fight] #sky{filter:brightness(.79) saturate(.83)}
+#cut>#theatre{filter:brightness(.7);z-index:0}
+#cut>#volume{z-index:1}
+#cut>#impactLayer{z-index:2}
+#cut>#cutHeading,#cut>#cutPause,#cut>#closePreview,#cut>#skip,#cut>#playback,#cut>#cutTrack{z-index:3}
+#cut>#cutHeading{pointer-events:none}
+#game[data-graphics][data-view=fight] #shade{background:linear-gradient(to bottom,#09030ae6,#0b060d36 17%,transparent 31%,transparent 74%,#0a0409bf),radial-gradient(ellipse at 50% 49%,transparent 42%,#06010724 70%,#060109ae 108%)}
+#game[data-graphics] #stage:after{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 61%,transparent 46%,#0b030b5e)}
+#game[data-graphics] #volume{touch-action:none;user-select:none;pointer-events:none}
+#game[data-graphics] .side{position:relative;--edge:#fed48b}
+#game[data-graphics] .side.other{--edge:#97d8f1}
+#game[data-graphics] .names b{font-style:normal;text-shadow:0 2px 6px #000;transform:none;letter-spacing:.08em;color:#fff4db}
+#fight .names small{color:#e5cc9d;letter-spacing:.025em}
+#game .names i{background:#1b1416;border-color:#d6b376}
+#game .names i.won{background:#ffdf8d;box-shadow:0 0 .56em #ff8e19}
+#fight .hp{height:3.04dvh;min-height:9px;box-shadow:0 0 0 1px #eec284cd,0 1px 5px #000,inset 0 0 6px #030306;border:2px solid #130f16;background:#2c121c}
+#fight .hp i{background:linear-gradient(#ffebbb 0%,#d1a26d 18%,#ffde91 43%,#eac07c 55%,#a36b40 100%)}
+#fight .hp.danger i{background:linear-gradient(#ffd7b1,#ff6040 33%,#ab0818 89%)}
+#fight .energy{margin-top:1.04dvh;box-shadow:0 0 0 1px #e7c59259,0 2px 4px #09040f;height:max(5px,1.1dvh);background:#130912}
+#fight .energy i{background:linear-gradient(#cbfaff,#55bada)}
+#fight .energy.full i{background:linear-gradient(#fff4bc,#f9a71a)}
+#fight .side.rage .hp{box-shadow:0 0 0 1px #ffdfb6,0 0 11px #ff3100}
+#clock{font-size:clamp(23px,6.6dvh,72px);color:#fff3d4;line-height:1.14;text-shadow:0 2px 4px #070208;letter-spacing:.02em}
+#clock:before{position:absolute;content:'';z-index:-1;top:50%;left:50%;transform:translate(-50%,-50%) rotate(45deg);width:1.18em;height:1.18em;background:linear-gradient(115deg,#161420,#2d1f24);box-shadow:inset 0 0 0 2px #10050e,0 0 0 1px #9a7348;outline:1px solid #e7ba765e;outline-offset:3px}
+#fight #stop{top:max(10.3dvh,37px);background:#0b0710ab;color:#fde6bf;clip-path:polygon(15% 0,85% 0,100% 20%,100% 80%,85% 100%,15% 100%,0 80%,0 20%)}
+#fight #controls button{box-shadow:0 3px 8px #03010599,inset 0 0 0 2px #170e15,inset 0 0 0 3px #f7e4c533;text-shadow:0 1px 2px #000}
+#fight #controls button:not(.held):not(.ready):not(.escape):not(#limit){background:radial-gradient(circle at 42% 26%,#3a2a27db,#0d0911cb 72%)}
+#fight #controls button[data-key=punch]:not(.held){background:radial-gradient(circle at 45% 21%,#952525eb,#510c13de 73%)}
+#fight #controls [data-key=special].ready{color:#140d0e;background:radial-gradient(#ffe49e,#d49337);text-shadow:none;border:2px solid #ffebac;box-shadow:0 0 .75em #f7a94073,inset 0 0 0 2px #603810}
+#fight #controls button.held{color:#220d12;background:#ffe8b7;text-shadow:none}
+#fight #controls #limit{right:0;bottom:calc(var(--cs)*1.45);color:#fff1b7;border:2px solid #ffae67;background:radial-gradient(#dc361b,#61070e);box-shadow:0 0 1em #f32919}
+#fight #controls #limit svg{height:calc(var(--cs)*.36)}
+#fight #controls #limit.held{background:#ffba53;color:#410913}
+#fight #controls button.escape{background:#c9ffff;color:#051523;box-shadow:0 0 1em #52ffff;text-shadow:none}
+#game[data-graphics] #stick{border-color:#e1c28780;background:radial-gradient(#0908117d,#100813bd);box-shadow:inset 0 0 0 .6dvh #0d0a11b8,0 4px 5px #05030754}
+#game[data-graphics] #knob{background:radial-gradient(circle at 32% 30%,#967758ed,#382830 65%,#140d15);border:2px solid #f9e1b5b5}
+#fight[data-phase=intro] #controls{opacity:.27}
+#fight[data-phase=intro] #callout{top:22%;font-size:clamp(24px,6.3dvh,64px);letter-spacing:.05em}
+#fight[data-phase=intro] #introCard{bottom:12%;color:#fff0d9;background:linear-gradient(100deg,#100b12df,#0e0910d9 75%,transparent)}
+#fight #telegraph{top:19%;font-size:clamp(12px,2.1dvh,21px)}
+#game .times{width:100%;border-collapse:collapse;font-size:clamp(14px,2.2dvh,19px);font-variant-numeric:tabular-nums}
+.times th,.times td{text-align:center;border-bottom:1px solid #fee6c929;padding:.45em .08em}
+.times th{color:#fee6aa;font-size:.94em}
+.times th:first-child,.times td:first-child{text-align:left}
+.times tr:nth-child(even){background:#ffc78a08}
+.times td:last-child{color:#ffdc92}
+@media (max-aspect-ratio:6/5){
+ #game[data-graphics] #stage>#world,#stage>#volume,#stage>#impactLayer{top:12%;height:64%;mask-image:linear-gradient(transparent,black 9%,black 91%,transparent)}
+ #game[data-graphics][data-view=fight] #sky{width:190%;left:-45%;top:10%;height:66%;mask-image:linear-gradient(transparent,#000 20%,#000 85%,transparent)}
+ #game[data-graphics] .names{gap:.3em;flex-wrap:wrap}
+ #game[data-graphics] .names b{font-size:clamp(13px,3.8vw,22px);letter-spacing:.04em}
+ #game[data-graphics] .names small{font-size:10px}
+ #game[data-graphics] .names i{height:6px;width:6px}
+ #game[data-graphics] .side{width:42%}
+ #game #fight #clock{font-size:clamp(19px,5vw,36px)}
+ #game #fight #stop{top:max(5.1dvh,35px)}
+ #game #fight #telegraph{top:28%}
+ #game[data-graphics] #fight .hp{height:1.75dvh}
+ #game #controls #limit{font-size:clamp(9px,2.52vw,13px)}
+ #game #movesContent .mb-tabs button{font-size:clamp(11px,3vw,16px);letter-spacing:0}
+ #game #movesContent .mb-tabs{grid-template-columns:1fr 1.6fr 1.1fr 1fr}
+ #game .times{font-size:clamp(12px,3.56vw,16px)}
+ #theatre{background-size:380% 201%}
+}
+@media(max-height:360px) and (orientation:landscape){
+ #game[data-graphics] .names b{font-size:14px}
+ #fight #stop{height:30px;top:31px}
+ #game #fight #telegraph{top:22%}
+}

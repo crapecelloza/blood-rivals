@@ -298,7 +298,7 @@ function weather(c,t,lite){
  }
  c.globalAlpha=1
 }
-function draw(c,dt,clock,lite=false,reduced=false){
+function draw(c,dt,clock,lite=false,reduced=false,propOffset=0){
  dt=limit(dt,0,.18);
  step(dt);
  time=reduced?0:clock;
@@ -312,7 +312,9 @@ function draw(c,dt,clock,lite=false,reduced=false){
    weather(c,t,lite)
  }
  const groundInk=colors[0],light=colors[3];
+ c.save();c.translate(0,propOffset);
  for(const p of props)shrine(c,p,t,lite||reduced,reduced);
+ c.restore();
  c.lineJoin='miter';
  for(let i=lite?max(0,scars.length-6):0;i<scars.length;i++){
    const scar=scars[i],lit=scar.age<.57&&!reduced;

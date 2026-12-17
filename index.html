@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>BLOOD RIVALS 0.4 — OSW</title>
+<title>BLOOD RIVALS 0.5 — OSW</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#100815">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,7 +12,8 @@
 <link rel="preload" href="portraits.webp" as="image" fetchpriority="low">
 <link rel="preload" href="stages.webp" as="image" fetchpriority="low">
 <link rel="icon" href="mark.svg">
-<link rel="stylesheet" href="game.css?v=04">
+<link rel="stylesheet" href="game.css?v=05">
+<link rel="stylesheet" href="depth.css?v=05">
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
@@ -50,7 +51,7 @@
       <div id="homeLinks"><button class="quiet" id="guide"><svg><use href="#pad"/></svg>КАК ИГРАТЬ</button><button class="quiet" id="archive"><svg><use href="#cup"/></svg>КОЛЛЕКЦИЯ</button></div>
     </div>
     <div class="age">18+</div>
-    <div class="edition">V 0.4</div>
+    <div class="edition"><b>2.5D</b> V 0.5</div>
     <button id="resumeCup" hidden></button>
   </section>
   <section id="choose" class="view">
@@ -58,7 +59,7 @@
     <h2 id="pickTitle">ВЫБЕРИ БОЙЦА</h2>
     <div id="pick">
       <section id="bio">
-        <div id="pedestal"><canvas width="186" height="174" id="model"></canvas></div>
+        <div id="pedestal" aria-label="Проведи пальцем, чтобы повернуть бойца"><span class="orbit"><svg viewBox="0 0 42 21"><path d="M30 4Q40 6 40 11C40 20 2 20 2 11Q2 6 12 4M16 5V2m5 3V1m5 4V2"/></svg>360°</span><canvas width="186" height="174" id="model"></canvas></div>
         <div id="caption">
           <h3 id="heroName"></h3>
           <div id="epithet"></div>
@@ -114,6 +115,7 @@
         <div id="stick"><div id="knob"></div></div><small>W A S D</small>
       </div>
       <div id="actions">
+        <button id="limit" data-key="fatal" hidden><svg><use href="#bolt"/></svg><span>ШАНС</span><small>F</small></button>
         <button data-key="throw"><svg><use href="#grab"/></svg><span>ЗАХВАТ</span><small>H</small></button>
         <button data-key="block"><svg><use href="#shield"/></svg><span>БЛОК</span><small>L</small></button>
         <button data-key="punch"><svg><use href="#punch"/></svg><span>РУКА</span><small>J</small></button>
@@ -127,7 +129,7 @@
     </div>
   </section>
   <section id="cut" aria-label="Рентген-атака" hidden>
-    <canvas id="bone" width="640" height="360" aria-label="Рентген в замедленной съёмке"></canvas>
+    <div id="theatre" hidden></div><canvas id="bone" width="640" height="360" aria-label="Рентген в замедленной съёмке"></canvas>
     <div id="cutHeading"><small id="cutHero"></small><strong id="cutLabel"></strong></div>
     <button class="icon" id="cutPause" aria-label="Пауза"><svg><use href="#pause"/></svg></button>
     <button class="icon" id="closePreview" aria-label="К выбору бойца"><svg><use href="#close"/></svg></button>
@@ -153,10 +155,13 @@
       </div>
       <div id="movesContent" hidden></div>
       <div id="helpContent" hidden>
-        <div><b>Джойстик</b><p>Веди вбок для шага, вверх для прыжка, вниз для приседания. На клавиатуре — WASD.</p></div>
+        <div><b>Джойстик</b><p>Веди вбок для шага, вверх для прыжка, вниз для приседания. Дважды толкни вбок для рывка. На клавиатуре — WASD, для рывка дважды нажми A или D.</p></div>
         <div><b>Комбо</b><p>На выборе бойца нажми «Комбо» и закрепи серию. Удары рукой (J) и ногой (K) в присяде дают апперкот и подсечку.</p></div>
         <div><b>Захват и бросок</b><p>Вплотную нажми «Захват» (H). Если схватили тебя, быстро нажми ту же кнопку, чтобы вырваться.</p></div>
         <div><b>Спецприёмы</b><p>Удерживай джойстик вниз или вперёд и жми кнопку молнии (I). Без направления при полном заряде сработает X-Ray.</p></div>
+        <div><b>Прерывание комбо</b><p>Когда пропустишь второй удар подряд, нажми подсвеченный «Блок» (L), чтобы отбросить соперника. Стоит 50 заряда.</p></div>
+        <div><b>Последний шанс</b><p>При 30 здоровья или меньше появляется кнопка «Шанс» (F). Удар не тратит заряд. Одна попытка за матч, даже если промахнёшься.</p></div>
+        <div><b>Переходы</b><p>После попадания сразу нажми молнию, чтобы перейти к спецприёму. После апперкота подхвати соперника ударами в воздухе.</p></div>
         <div><b>Контратака</b><p>Удерживай блок (L). Поставь его перед самым ударом и сразу ответь с усилением.</p></div>
         <div><b>Рентген</b><p>Зарядись ударами и блоками. Когда загорится X-RAY (I), подойди и нажми. Блок остановит рентген. В меню выбора бойца нажми ▶ X-RAY, чтобы рассмотреть приём по кадрам.</p></div>
         <div><b>Выживание</b><p>Один раунд на соперника. Победа вернёт 25 здоровья. Каждый пятый бой — против босса. Поражение или выход в меню завершает серию.</p></div>
@@ -180,6 +185,8 @@
         <button data-opt="blood">Кровь и расчленение <span></span></button>
         <button data-opt="xray">Рентген-анимации <span></span></button>
         <button data-opt="hints">Подсказки о блоке <span></span></button>
+        <div id="rendererInfo"></div>
+        <a id="classicLink" href="classic.html">Открыть классическую версию 0.4</a>
         <button id="fullscreen" hidden>Во весь экран <svg><use href="#expand"/></svg></button>
       </div>
       <div id="pauseMenu" class="stack" hidden>
@@ -200,19 +207,20 @@
     </section>
   </div>
 </main>
-<script src="fighters.js?v=04"></script>
-<script src="combat.js?v=04"></script>
-<script src="sound.js?v=04"></script>
-<script src="logo.js?v=04"></script>
-<script src="bone.js?v=04"></script>
-<script src="ritual.js?v=04"></script>
-<script src="league.js?v=04"></script>
-<script src="cinema.js?v=04"></script>
-<script src="impact.js?v=04"></script>
-<script src="arena.js?v=04"></script>
-<script src="finales.js?v=04"></script>
-<script src="moves.js?v=04"></script>
-<script src="records.js?v=04"></script>
-<script src="main.js?v=04"></script>
+<script src="fighters.js?v=05"></script>
+<script src="combat.js?v=05"></script>
+<script src="sound.js?v=05"></script>
+<script src="logo.js?v=05"></script>
+<script src="bone.js?v=05"></script>
+<script src="ritual.js?v=05"></script>
+<script src="league.js?v=05"></script>
+<script src="cinema.js?v=05"></script>
+<script src="impact.js?v=05"></script>
+<script src="arena.js?v=05"></script>
+<script src="finales.js?v=05"></script>
+<script src="moves.js?v=05"></script>
+<script src="records.js?v=05"></script>
+<script src="forge.js?v=05"></script>
+<script src="main.js?v=05"></script>
 </body>
 </html>

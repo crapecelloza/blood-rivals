@@ -3,7 +3,7 @@
 'use strict';
 const css=`
 #movesContent{--mb-rule:#ffdab52e;text-align:left;line-height:1.16;color:#fff4e3}
-#movesContent .mb-tabs{position:sticky;top:0;z-index:1;display:grid;grid-template-columns:1fr 1.24fr 1fr;gap:4px;padding:3px 2px;background:#1f0f1b}
+#movesContent .mb-tabs{position:sticky;top:0;z-index:1;display:grid;grid-template-columns:1fr 1.48fr 1fr .95fr;gap:4px;padding:3px 2px;background:#1f0f1b}
 #movesContent .mb-tabs button{font:700 clamp(14px,2.1dvh,18px)/1.1 OS,sans-serif;letter-spacing:.045em;text-transform:uppercase;min-height:39px;background:#ffffff0b;box-shadow:inset 0 -2px #ffffff2a;color:#f0d7d3;transform:skew(-6deg)}
 #movesContent .mb-tabs button[aria-pressed=true]{color:#1e1018;background:#ffdd9b;box-shadow:inset 0 -3px #f49f43}
 #movesContent .mb-note,#movesContent .mb-rule p{font:450 clamp(13px,1.8dvh,15px)/1.35 system-ui,sans-serif;color:#f0dee0}
@@ -145,6 +145,11 @@ function legend(list){
  return map
 }
 const rules=[
+ ['Рывок',[],'Дважды толкни джойстик в одну сторону. На клавиатуре дважды нажми A или D. Назад удобно уходить от захвата.'],
+ ['Прервать серию',['block'],'Пропустив второй удар подряд, нажми «Блок» (L). Если есть 50 заряда, соперника отбросит.'],
+ ['Связка со спецприёмом',['punch','special'],'Сразу после попадания нажми молнию. Зажми вниз или вперёд, чтобы выполнить спецприём до возврата в стойку.'],
+ ['Последний шанс',[],'Когда осталось 30 здоровья или меньше, нажми «Шанс» (F). Одна попытка за матч, даже если соперник закроется блоком.'],
+ ['Подброс',['uppercut','punch','kick'],'После апперкота продолжай бить в воздухе. Два раза можно подбросить соперника выше, следующий удар собьёт его на землю.'],
  ['Захват',['throw'], 'Подойди вплотную и нажми «Захват» (H). Бросок пробивает блок. Если схватили тебя, сразу нажми ту же кнопку.'],
  ['В воздухе',['jump','punch','kick'],'Прыгни вблизи, ударь рукой и сразу ногой. Второй удар должен попасть до приземления.'],
  ['Апперкот и подсечка',['uppercut','lowkick'],'Удерживай джойстик внизу. Рука даст апперкот, нога — подсечку. Для обычного удара отпусти джойстик.'],
@@ -166,7 +171,7 @@ function show(el,id,pinned,onChoose){
  const list=Techniques.list(id),skills=Techniques.specials(id);
  const tabs=node('div','mb-tabs'),panel=node('div','mb-panel');
  tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Разделы приёмов');
- const buttons=['Комбо','Спецприёмы','Основы'].map((name,i)=>{
+ const buttons=['Комбо','Спецприёмы','Основы','Кадры'].map((name,i)=>{
    const b=node('button','',name);b.type='button';b.onclick=()=>open(i);
    tabs.append(b);return b
  });
@@ -175,6 +180,18 @@ function show(el,id,pinned,onChoose){
    panel.replaceChildren();
    const dialog=el.closest('#dialog');if(dialog)dialog.scrollTop=0;
    if(page===2){basics(panel);return}
+   if(page===3){
+     panel.append(node('p','mb-note','Один кадр равен 1/60 секунды. Чем короче замах, тем раньше можно попасть. Во время восстановления боец уязвим. Данные для одиночных атак без ярости.'));
+     const table=node('table','times'),head=node('tr','');
+     for(const label of ['Приём','Замах','Удар','Отход','Всего'])head.append(node('th','',label));
+     table.append(head);
+     for(const row of FrameData.list(id)){
+       const tr=node('tr','');
+       for(const key of ['name','startup','active','recovery','total'])tr.append(node('td','',row[key]));
+       table.append(tr)
+     }
+     panel.append(table);return
+   }
    const special=page===1;
    const note=special
      ?'Удерживай направление и нажми молнию (I). Для X-Ray отпусти джойстик. Удары и блоки пополняют заряд.'

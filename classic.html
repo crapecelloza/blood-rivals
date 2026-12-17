@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>BLOOD RIVALS 0.4 — OSW</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#100815">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preload" href="oswald.woff" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="faceoff.webp" as="image">
+<link rel="preload" href="portraits.webp" as="image" fetchpriority="low">
+<link rel="preload" href="stages.webp" as="image" fetchpriority="low">
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="game.css?v=04">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+<defs>
+<symbol id="volume" viewBox="0 0 24 24"><path d="M2 9h4l5-4v14l-5-4H2Z" fill="currentColor"/><path d="M15 8q4 4 0 8m3-11q7 7 0 14"/></symbol>
+<symbol id="muted" viewBox="0 0 24 24"><path d="M2 9h4l5-4v14l-5-4H2Z" fill="currentColor"/><path d="m16 9 6 6m-6 0 6-6"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><path d="m10 2-.7 2.7L7 6 4.5 5.3 2 9.5 4 11v2l-2 1.5 2.5 4.2L7 18l2.3 1.3.7 2.7h4l.7-2.7L17 18l2.5.7 2.5-4.2-2-1.6v-2l2-1.4-2.5-4.2L17 6l-2.3-1.3L14 2Z"/><circle cx="12" cy="12" r="3.3"/></symbol>
+<symbol id="pad" viewBox="0 0 24 24"><path d="M8 6C3 5 3 8 1.5 16c-.5 4 2.5 4 6 0h9c3.5 4 6.5 4 6 0C21 8 21 5 16 6Z"/><path d="M5 11h5m-2.5-2.5v5M15 12h.2M18 10h.2"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M5 3v18l15-9Z"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path stroke-width="5" stroke-linecap="square" d="M7 5v14M17 5v14"/></symbol>
+<symbol id="back" viewBox="0 0 24 24"><path d="M11 5l-7 7 7 7m-6-7h16"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 9 4v5c0 6-5 9.5-9 11-4-1.5-9-5-9-11V6Z"/><path d="M12 6v12c3-2 5-4 5-7V8Z" stroke="none" fill="currentColor"/></symbol>
+<symbol id="bolt" viewBox="0 0 24 24"><path d="M12 1h8L13 10h8L5 24l5-11H3Z" stroke="none" fill="currentColor"/></symbol>
+<symbol id="punch" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M3 5h3v6H3zM7 3h3v8H7zm4-1h4v9h-4zm5 2h3v6h-3zM4 12h7l-1 2v3h2v-3l1-2 8-1v5l-5 5H8L3 15v-3Z"/></symbol>
+<symbol id="kick" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 17 10 5l7 4-5 7 2 2c1 1 4 1 5 1l2 3H8Zm10-13 2-3 7 4-2 3Zm-9 7 4-8h2Z"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+<symbol id="cup" viewBox="0 0 24 24"><path d="M6 3H18V8C18 18 6 18 6 8ZM6 5H2Q2 12 7 12M18 5H22Q22 12 17 12M12 16V21M7 21H17"/></symbol>
+<symbol id="grab" viewBox="0 0 24 24"><path d="M4 13V5Q4 2 7 4L8 10V3Q9 1 11 3L12 10V3Q14 2 15 4L16 11V6Q18 4 19 7V14L21 11Q23 10 23 13L18 21H9ZM3 11 1 9M6 19H2"/></symbol>
+</defs>
+</svg>
+<main id="game" data-view="home">
+  <div id="cover"></div>
+  <div id="stage">
+    <div id="sky" data-map="0"></div>
+    <canvas id="world" width="640" height="360" aria-label="Арена. Крыша завода в Уфе"></canvas>
+  </div>
+  <div id="shade"></div>
+  <canvas id="dust" aria-hidden="true"></canvas>
+  <section id="home" class="view">
+    <div class="brand" aria-label="Obsidian Software Works"><svg viewBox="0 0 38 32"><path d="M1 22 17 0l-7 26Zm17-19 3 26-9-3Zm3 1 7 5 9 13-13 7Z" stroke="none" fill="currentColor"/></svg>OSW</div>
+    <div class="titleblock">
+      <h1 aria-label="Blood Rivals"><canvas id="logo" width="546" height="304"></canvas></h1>
+      <button class="primary" id="start"><svg><use href="#play"/></svg>ИГРАТЬ</button>
+      <div id="homeLinks"><button class="quiet" id="guide"><svg><use href="#pad"/></svg>КАК ИГРАТЬ</button><button class="quiet" id="archive"><svg><use href="#cup"/></svg>КОЛЛЕКЦИЯ</button></div>
+    </div>
+    <div class="age">18+</div>
+    <a class="edition" href="index.html?v=05" style="color:#ffdc95">В 2.5D</a>
+    <button id="resumeCup" hidden></button>
+  </section>
+  <section id="choose" class="view">
+    <button class="icon back" id="return" aria-label="Назад"><svg><use href="#back"/></svg></button>
+    <h2 id="pickTitle">ВЫБЕРИ БОЙЦА</h2>
+    <div id="pick">
+      <section id="bio">
+        <div id="pedestal"><canvas width="186" height="174" id="model"></canvas></div>
+        <div id="caption">
+          <h3 id="heroName"></h3>
+          <div id="epithet"></div>
+          <div class="bio-actions">
+            <button id="story" class="under">ДОСЬЕ</button>
+            <button id="openMoves" class="under">КОМБО</button>
+            <button id="watch" aria-label="Посмотреть X-Ray"><svg><use href="#play"/></svg>X-RAY</button>
+          </div>
+        </div>
+      </section>
+      <section id="slots">
+        <div id="roster" role="group" aria-label="Бойцы"></div>
+        <button class="primary" id="next">ДАЛЕЕ</button>
+      </section>
+    </div>
+  </section>
+  <section id="match" class="view">
+    <button class="icon back" aria-label="К выбору бойца" data-go="roster"><svg><use href="#back"/></svg></button>
+    <div id="modes" role="group" aria-label="Режим">
+      <button data-mode="duel">ПОЕДИНОК</button><button data-mode="cup">ТУРНИР</button><button data-mode="practice">ТРЕНИРОВКА</button><button data-mode="survive">ВЫЖИВАНИЕ</button>
+    </div>
+    <div id="versus">
+      <button id="yourSide" data-go="roster"><i class="face"></i><strong></strong><span>ТЫ</span></button>
+      <div id="vs">VS</div>
+      <button id="theirSide"><i class="face"></i><strong></strong><span>СМЕНИТЬ</span></button>
+    </div>
+    <div id="boards"><div id="arenaLabel"></div><div id="maps" role="group" aria-label="Выбери арену"></div><div id="ladder" hidden></div></div>
+    <div id="levels" role="group" aria-label="Сложность">
+      <button data-level="0">НОВИЧОК</button><button data-level="1">БОЕЦ</button><button data-level="2">МАСТЕР</button>
+    </div>
+    <button class="primary" id="battle">В БОЙ</button>
+  </section>
+  <div id="utilities">
+    <button class="icon" id="audio" aria-label="Выключить звук"><svg><use href="#volume"/></svg></button>
+    <button class="icon" id="config" aria-label="Настройки"><svg><use href="#gear"/></svg></button>
+  </div>
+  <section id="fight" class="view">
+    <header id="hud">
+      <div class="side" data-side="0"><div class="names"><b></b><small>ТЫ</small><span><i></i><i></i></span></div><div class="hp"><div></div><i></i></div><div class="energy"><i></i></div></div>
+      <div class="side other" data-side="1"><div class="names"><b></b><small>CPU</small><span><i></i><i></i></span></div><div class="hp"><div></div><i></i></div><div class="energy"><i></i></div></div>
+      <div id="clock">75</div>
+      <button class="icon" id="stop" aria-label="Пауза"><svg><use href="#pause"/></svg></button>
+    </header>
+    <div id="callout" aria-live="polite"></div>
+    <div id="note"></div>
+    <div id="telegraph">БЛОК!</div>
+    <div id="chain"></div>
+    <div id="entrance" hidden><div id="introCard"><i class="face"></i><div><b></b><span></span></div></div></div>
+    <button id="drill" aria-label="Список комбо" hidden><span></span><i></i></button>
+    <button id="drillReset" hidden>СБРОС</button>
+    <div id="controls">
+      <div id="move" role="group" aria-label="Джойстик. Влево и вправо — движение, вверх — прыжок, вниз — приседание">
+        <div id="stick"><div id="knob"></div></div><small>W A S D</small>
+      </div>
+      <div id="actions">
+        <button data-key="throw"><svg><use href="#grab"/></svg><span>ЗАХВАТ</span><small>H</small></button>
+        <button data-key="block"><svg><use href="#shield"/></svg><span>БЛОК</span><small>L</small></button>
+        <button data-key="punch"><svg><use href="#punch"/></svg><span>РУКА</span><small>J</small></button>
+        <button data-key="kick"><svg><use href="#kick"/></svg><span>НОГА</span><small>K</small></button>
+        <button data-key="special"><svg><use href="#bolt"/></svg><span>X-RAY</span><small>I</small></button>
+      </div>
+    </div>
+    <div id="finish" hidden>
+      <h2>РЕШАЙ!</h2>
+      <div id="finalChoices"></div>
+    </div>
+  </section>
+  <section id="cut" aria-label="Рентген-атака" hidden>
+    <canvas id="bone" width="640" height="360" aria-label="Рентген в замедленной съёмке"></canvas>
+    <div id="cutHeading"><small id="cutHero"></small><strong id="cutLabel"></strong></div>
+    <button class="icon" id="cutPause" aria-label="Пауза"><svg><use href="#pause"/></svg></button>
+    <button class="icon" id="closePreview" aria-label="К выбору бойца"><svg><use href="#close"/></svg></button>
+    <button class="under" id="skip">ПРОПУСТИТЬ</button>
+    <div id="playback" hidden>
+      <button id="playReel" aria-label="Остановить просмотр"><svg><use href="#pause"/></svg></button>
+      <input id="seek" aria-label="Момент приёма" type="range" min="0" max="1000" value="0" step="1">
+      <button id="slow" aria-label="Замедлить вдвое" aria-pressed="false">1×</button>
+    </div>
+    <div id="cutTrack"><i></i></div>
+  </section>
+  <div id="overlay" hidden>
+    <section id="dialog" role="dialog" aria-modal="true" aria-labelledby="modalHeading">
+      <button class="icon" id="exit" aria-label="Закрыть"><svg><use href="#close"/></svg></button>
+      <h2 id="modalHeading"></h2>
+      <div id="records" hidden>
+        <div class="record-tabs"><button data-record="stats">СТАТИСТИКА</button><button data-record="badges">НАГРАДЫ</button><button data-record="gallery">ГАЛЕРЕЯ</button></div>
+        <div id="stats"></div><div id="badges" hidden></div>
+        <div id="gallery" hidden>
+          <div id="galleryGrid"></div>
+          <div><div id="galleryName"></div><div id="galleryClips"></div><p>Проведи добивание в бою, чтобы открыть запись.</p></div>
+        </div>
+      </div>
+      <div id="movesContent" hidden></div>
+      <div id="helpContent" hidden>
+        <div><b>Джойстик</b><p>Веди вбок для шага, вверх для прыжка, вниз для приседания. На клавиатуре — WASD.</p></div>
+        <div><b>Комбо</b><p>На выборе бойца нажми «Комбо» и закрепи серию. Удары рукой (J) и ногой (K) в присяде дают апперкот и подсечку.</p></div>
+        <div><b>Захват и бросок</b><p>Вплотную нажми «Захват» (H). Если схватили тебя, быстро нажми ту же кнопку, чтобы вырваться.</p></div>
+        <div><b>Спецприёмы</b><p>Удерживай джойстик вниз или вперёд и жми кнопку молнии (I). Без направления при полном заряде сработает X-Ray.</p></div>
+        <div><b>Контратака</b><p>Удерживай блок (L). Поставь его перед самым ударом и сразу ответь с усилением.</p></div>
+        <div><b>Рентген</b><p>Зарядись ударами и блоками. Когда загорится X-RAY (I), подойди и нажми. Блок остановит рентген. В меню выбора бойца нажми ▶ X-RAY, чтобы рассмотреть приём по кадрам.</p></div>
+        <div><b>Выживание</b><p>Один раунд на соперника. Победа вернёт 25 здоровья. Каждый пятый бой — против босса. Поражение или выход в меню завершает серию.</p></div>
+        <div><b>Добивания</b><p>После решающего нокаута выбери приём или пощади соперника. Проведи именное комбо за бой, чтобы выбрать Brutality.</p></div>
+        <div><b>Турнир</b><p>Выиграй два раунда в каждом из пяти боёв, чтобы открыть Зарвеха. После нокаута реши, добивать ли соперника.</p></div>
+      </div>
+      <div id="dossier" hidden>
+        <i class="face"></i><div id="life"></div>
+        <div id="metrics"></div>
+        <strong id="skill"></strong><p id="perk"></p>
+        <div id="weapon"></div><button class="ghost" id="outfit"></button><p id="unlockSkin"></p>
+      </div>
+      <div id="replaceRun" hidden><p>Новый турнир заменит сохранённый путь. Можно вернуться в меню и продолжить старый.</p><button id="restartCup" class="primary">НАЧАТЬ ЗАНОВО</button></div>
+      <div id="settings" hidden>
+        <button data-opt="audio">Звук <span></span></button>
+        <label>Музыка<input aria-label="Громкость музыки" data-slider="music" type="range" min="0" max="100" step="5"><output></output></label>
+        <label>Размер джойстика<input aria-label="Размер джойстика" data-slider="stick" type="range" min="75" max="125" step="5"><output></output></label>
+        <label>Видимость джойстика<input aria-label="Видимость джойстика" data-slider="opacity" type="range" min="25" max="100" step="5"><output></output></label>
+        <button id="quality">Качество графики <span></span></button>
+        <button data-opt="shake">Тряска камеры <span></span></button>
+        <button data-opt="blood">Кровь и расчленение <span></span></button>
+        <button data-opt="xray">Рентген-анимации <span></span></button>
+        <button data-opt="hints">Подсказки о блоке <span></span></button>
+        <button id="fullscreen" hidden>Во весь экран <svg><use href="#expand"/></svg></button>
+      </div>
+      <div id="pauseMenu" class="stack" hidden>
+        <button class="primary" data-go="resume">ПРОДОЛЖИТЬ</button>
+        <button id="pauseMoves" class="ghost">КОМБО</button>
+        <button class="ghost" id="dummy" hidden></button>
+        <button class="ghost" data-go="help">КАК ИГРАТЬ</button>
+        <button class="ghost" data-go="settings">НАСТРОЙКИ</button>
+        <button class="quiet" data-go="home">В МЕНЮ</button>
+      </div>
+      <div id="result" class="stack" hidden>
+        <div id="score"></div><div id="progress" hidden></div><div id="earned" hidden></div>
+        <button class="primary" id="rematch">РЕВАНШ</button>
+        <button class="ghost" data-go="roster">ВЫБРАТЬ БОЙЦА</button>
+        <button class="quiet" data-go="home">В МЕНЮ</button>
+      </div>
+      <button class="primary" id="okay">ПОНЯТНО</button>
+    </section>
+  </div>
+</main>
+<script src="fighters.js?v=04"></script>
+<script src="classic-combat.js?v=04"></script>
+<script src="sound.js?v=04"></script>
+<script src="logo.js?v=04"></script>
+<script src="bone.js?v=04"></script>
+<script src="ritual.js?v=04"></script>
+<script src="league.js?v=04"></script>
+<script src="cinema.js?v=04"></script>
+<script src="impact.js?v=04"></script>
+<script src="arena.js?v=04"></script>
+<script src="finales.js?v=04"></script>
+<script src="classic-moves.js?v=04"></script>
+<script src="records.js?v=04"></script>
+<script src="classic-main.js?v=04"></script>
+</body>
+</html>

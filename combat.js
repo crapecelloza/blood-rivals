@@ -1,4 +1,4 @@
-/* BLOOD RIVALS 0.4. The simulation owns combat time (120 ticks/s).
+/* BLOOD RIVALS 0.5. The simulation owns combat time (120 ticks/s).
    A paused game, including a cinematic, advances no timers. */
 (()=>{
 'use strict';
@@ -10,6 +10,7 @@ const moves={
   uppercut:{time:.66,reach:98, advance:16, power:13,push:16,stun:.35, gain:21},
   special: {time:.90,reach:125,advance:110,power:28,push:72,stun:.55, gain:0}
 };
+const contactStart=.423,contactEnd=.57,throwDuration=.72,throwReach=84,fatalDuration=1.17;
 const levels=[
   {walk:74,wait:.92,tell:.70,guard:.10,scale:.72},
   {walk:97,wait:.62,tell:.41,guard:.32,scale:.93},
@@ -30,6 +31,23 @@ const CAST=[
  ['Зарвех','Солнце бездны',129,1.12,.97,'Спецудар полностью обнуляет заряд врага.','reach']
 ].map(([name,special,speed,damage,rate,perk,style],id)=>Object.freeze({id,name,special,speed,damage,rate,perk,style}));
 Object.freeze(CAST);
+
+// Display the neutral, unmodified timeline in conventional 60 Hz frames.
+// Hit stop, actual contact, perks and special cancels can change real time.
+const xrayDuration=rate=>+(moves.special.time*rate).toFixed(2);
+const FrameData=Object.freeze({
+ list(id){
+   const rate=(CAST[id]||CAST[0]).rate;
+   return [['punch','Рука'],['kick','Нога'],['uppercut','Апперкот'],['lowkick','Подсечка'],
+     ['throw','Захват'],['special','X-Ray'],['fatal','Последний шанс']].map(([kind,name])=>{
+     const base=kind==='fatal'?moves.special:moves[kind];
+     const time=kind==='throw'?throwDuration:kind==='special'?xrayDuration(rate):(kind==='fatal'?fatalDuration:base.time)*rate;
+     const startup=Math.ceil(time*contactStart*60),end=Math.ceil(time*contactEnd*60);
+     const total=Math.ceil(time*60);
+     return {kind,name,startup,active:end-startup,recovery:total-end,total,reach:base?.reach??throwReach}
+   });
+ }
+});
 
 // Short commands are prefix-free within a fighter's book. P/K are the two
 // attacks; U/L use the same buttons with the stick lowered. The last strike
@@ -125,7 +143,7 @@ const catalogue=books.map((rows,id)=>{
      type:combo?'combo':'skill',kind,time,bonus,effect:effectNames[bonus],power})
  });
  items.push(Object.freeze({id:id*9+8,name:fighter.special,seq:Object.freeze(['special']),cost:100,
-   type:'xray',kind:'special',time:+(moves.special.time*fighter.rate).toFixed(2),
+   type:'xray',kind:'special',time:xrayDuration(fighter.rate),
    damage:Math.round(fighter.damage*moves.special.power),effect:xrayEffect[id]}));
  return {combos:Object.freeze(items.slice(0,6)),specials:Object.freeze(items.slice(6))}
 });
@@ -138,7 +156,8 @@ const person=(id,slot)=>({
  y:0,vy:0,knock:0,action:null,guard:false,crouch:false,walk:0,stride:0,hitKind:null,stun:0,stunMax:0,combo:0,
  chain:0,glint:0,warning:null,guardTime:0,rest:0,think:0,retreat:0,duck:0,
  lastKind:'',repeated:0,patternTime:0,priorHit:'',parry:0,parryRest:0,riposte:0,
- freeze:0,burn:0,guardHeld:0,link:0,history:[],thrown:false,grabbed:false,recovery:0,spentRage:false,rage:0
+ freeze:0,burn:0,guardHeld:0,link:0,history:[],thrown:false,grabbed:false,recovery:0,spentRage:false,rage:0,
+ dash:null,dashRest:0,breaker:null,fatalUsed:false,juggles:0
 });
 class Duel{
   constructor(hero=0,level=0,emit=()=>{},random=Math.random,enemy=hero===0?1:0,options={}){
@@ -154,7 +173,9 @@ class Duel{
   }
   next(){
     this.round++;
+    const spent=this.units?.[0].fatalUsed;
     this.units=[person(this.hero,0),person(this.enemy,1)];
+    this.units[0].fatalUsed=!!spent;
     this.units[1].rest=.8;this.hold=0;this.time=75;this.winner=-1;this.finished=false;
     this.fin=null;this.last=null;this.queued=null;this.blockHeld=false;
     this.grab=null;this.units[0].hp=this.startHealth;
@@ -165,6 +186,38 @@ class Duel{
     this.phase=name;this.elapsed=0;this.emit('phase',name,this);
   }
   get gap(){return this.units[1].x-this.units[0].x}
+  get canFatal(){
+    const f=this.units[0];
+    return this.phase==='fight'&&f.hp>0&&f.hp<=30&&!f.fatalUsed
+  }
+  get breakWindow(){
+    const [f,d]=this.units;
+    return this.phase==='fight'&&!this.grab&&f.hp>0&&f.stun>0&&!f.thrown&&d.combo>=2&&f.hitKind!=='special'
+  }
+  get canBreak(){return this.breakWindow&&this.units[0].energy>=50}
+  breakCombo(){
+    if(!this.breakWindow)return;
+    const [f,d]=this.units;
+    if(f.energy<50){this.emit('need',f,50);return}
+    this.charge(f,-50);
+    this.queued=null;
+    this.breakChain(f);this.breakChain(d);
+    f.action=f.dash=d.action=d.warning=null;
+    f.stun=f.glint=f.walk=f.juggles=0;
+    f.vy=Math.min(0,f.vy);f.knock=-f.sign*240;
+    f.breaker={p:0,duration:.32};
+    d.walk=d.guardTime=d.duck=0;d.guard=d.crouch=false;
+    d.hitKind='parry';d.stun=d.stunMax=.53;d.knock=-d.sign*960;
+    d.rest=.85;this.hold=.085;
+    this.emit('breaker',{f,d})
+  }
+  dash(f,kind){
+    if(f.dashRest||f.action||f.stun||f.y||f.vy||f.breaker||this.queued)return;
+    f.dash={kind,p:0,duration:kind==='dash'?.205:.24};
+    f.dashRest=.52;
+    f.guard=f.crouch=false;f.parry=f.guardHeld=f.walk=0;
+    this.emit('dash',f)
+  }
   setDummy(mode){
     if(!this.training||!['idle','guard','attack'].includes(mode))return;
     this.dummy=mode;
@@ -181,12 +234,17 @@ class Duel{
   // Chain up to four explicit taps. A slide or duplicate event immediately
   // after wind-up must not turn a single touch into a second attack.
   key(move,keys){
-    if(this.phase!=='fight'||!(move==='jump'||move==='throw'||Object.hasOwn(moves,move)))return;
+    if(this.phase!=='fight')return;
     const f=this.units[0];
     if(this.grab){
       if(move==='throw'&&this.grab.d===f)this.releaseGrab(true);
       return;
     }
+    if(move==='breaker'){this.breakCombo();return}
+    if(move==='dash'||move==='backdash'){this.dash(f,move);return}
+    if(move==='fatal'){
+      if(!this.canFatal)return;
+    }else if(move!=='jump'&&move!=='throw'&&!Object.hasOwn(moves,move))return;
     const a=f.action;
     if(a&&!a.air&&!a.linked&&!a.connected&&a.p*a.duration<.058&&!this.queued)return;
     if(keys?.down&&move==='punch')move='uppercut';
@@ -226,37 +284,45 @@ class Duel{
       if(!f.y&&!f.vy){f.vy=403;f.guard=f.crouch=false;this.emit('jump',f)}
       return;
     }
-    const grab=kind==='throw';
+    const grab=kind==='throw',fatal=kind==='fatal';
     if(grab)kind='punch';
-    if(kind==='special'){
+    if(fatal){
+      if(f.slot||!this.canFatal||f.y)return;
+      f.fatalUsed=true;
+      tech=Techniques.specials(f.id)[2];
+      kind='special';
+    }else if(kind==='special'){
       tech=tech||Techniques.specials(f.id)[2];
       if(f.energy<tech.cost||f.y>0)return;
       this.charge(f,-tech.cost);kind=tech.kind;
     }else if(!grab)tech=this.pending(f,kind);
     const info=moves[kind],linked=!!(f.link&&f.history.length)&&!grab;
     const air=!!f.y&&['kick','punch'].includes(kind);
-    let time=grab?.72:tech?.time||info.time*f.rate;
+    let time=fatal?fatalDuration*f.rate:grab?throwDuration:tech?.time||info.time*f.rate;
     if(!tech&&!grab&&linked&&f.lastKind!==kind)time*=.88;
     if(air)time*=.73;
-    if(f.rage)time*=.90;
+    if(f.rage&&!fatal)time*=.90;
     f.guard=f.crouch=false;f.walk=0;
     f.repeated=f.lastKind===kind&&f.patternTime>0?f.repeated+1:1;
     f.lastKind=kind;f.patternTime=1.38;
-    f.action={kind,p:0,duration:time,connected:false,swing:false,tech,throw:grab,air,linked};
+    f.action={kind,p:0,duration:time,connected:false,swing:false,tech,throw:grab,air,linked,fatal};
     this.emit('windup',f);
+    if(fatal)this.emit('fatal',f);
   }
   player(f,keys,dt){
     if(this.queued&&(this.queued.left-=dt)<=0)this.queued=null;
     const raise=keys.block&&!this.blockHeld;
     this.blockHeld=!!keys.block;
-    if(f.stun>0)return;
+    if(f.stun>0||f.dash||f.breaker)return;
     // Let a launched opponent drop within shin range before the sweep.
     if(f.link&&this.queued?.move==='lowkick'&&this.units[1].y>12&&!keys.block)return;
+    let cancel=false;
     if(f.action){
       const a=f.action,m=this.queued?.move;
       // Only a clean hit can cancel recovery. Repeated single-button mashing
       // still has its ordinary recovery, except for a short aerial follow-up.
-      if(!m||!a.clean||a.throw||a.tech||m==='throw'||a.p<(a.air?.51:.59)||(!a.air&&m===a.kind))return;
+      cancel=m==='special'&&!keys.block&&!f.y&&!f.vy&&f.energy>=this.queued.tech.cost;
+      if(!m||!a.clean||a.throw||a.tech||m==='throw'||a.p<(cancel?contactStart:a.air?.51:.59)||(!a.air&&m===a.kind))return;
       if(f.y&&m!=='punch'&&m!=='kick')return;
       f.action=null;
     }
@@ -276,7 +342,8 @@ class Duel{
       if(q.matchDown&&f.crouch&&m==='punch')m='uppercut';
       if(grounded||m==='punch'||m==='kick'){
         this.queued=q.next||null;if(this.queued)this.queued.left=1.2;
-        this.begin(f,m,q.tech)
+        this.begin(f,m,q.tech);
+        if(cancel&&f.action)this.emit('cancel',f)
       }
     }
     if(!f.action&&!f.crouch)f.walk=(Number(!!keys.right)-Number(!!keys.left))*f.speed*clamp(keys.axis??1,.4,1);
@@ -295,7 +362,16 @@ class Duel{
     const l=this.cpu,dist=this.gap,rand=this.rand,style=f.style;
     const pace=l.walk*f.speed/126;
     f.rest-=dt;f.think-=dt;f.retreat-=dt;f.guardTime-=dt;f.duck-=dt;
-    if(f.action||f.stun>0)return;
+    if(f.stun>0||f.juggles)return;
+    if(f.action){
+      // A confirmed CPU hit can lead into a short, blockable string. A miss
+      // or parry ends the attempt. The player can also break on hit two.
+      if(f.action.follow&&f.action.p>=.68&&dist<147){
+        const m=f.action.kind==='punch'||dist>105?'kick':'punch';
+        this.begin(f,m);f.rest=l.wait+f.action.duration;
+      }
+      return
+    }
     if(f.warning&&!f.warning.reply&&this.level&&o.repeated>=4&&o.action&&o.action.p>.15&&o.action.p<.4&&dist<154){
       f.warning=null;f.guardTime=.33;
     }
@@ -356,7 +432,18 @@ class Duel{
   motion(f,dt){
     f.x+=f.knock*dt; f.knock*=Math.exp(-10*dt);
     f.y+=f.vy*dt;f.vy-=1040*dt;
-    if(f.y<=0){f.y=0;f.vy=0}
+    if(f.y<=0){f.y=0;f.vy=0;f.juggles=0}
+    f.dashRest=Math.max(0,f.dashRest-dt);
+    if(f.dash){
+      const step=f.dash,last=step.p;
+      step.p=Math.min(1,last+dt/step.duration);
+      const ease=t=>t*t*(3-2*t);
+      const amount=(ease(step.p)-ease(last))*(f.freeze?.54:1);
+      const dx=step.kind==='dash'?Math.min(86*amount,Math.max(0,this.gap-68)):-72*amount;
+      f.x+=f.sign*dx;
+      if(step.p>=1)f.dash=null
+    }
+    if(f.breaker&&(f.breaker.p+=dt/f.breaker.duration)>=1)f.breaker=null;
     f.stun=Math.max(0,f.stun-dt);
     f.glint=Math.max(0,f.glint-dt);f.chain=Math.max(0,f.chain-dt);
     f.parry=Math.max(0,f.parry-dt);f.parryRest=Math.max(0,f.parryRest-dt);
@@ -408,7 +495,7 @@ class Duel{
     f.action.connected=true;f.action.p=.43;
     this.grab={f,d,left:.34,span:.34};
     this.queued=null;
-    d.action=d.warning=null;d.grabbed=true;d.guard=d.crouch=false;d.parry=d.guardTime=d.duck=0;
+    d.action=d.warning=d.dash=d.breaker=null;d.grabbed=true;d.guard=d.crouch=false;d.parry=d.guardTime=d.duck=0;
     f.knock=d.knock=f.walk=d.walk=0;
     this.breakChain(d);this.breakChain(f);
     this.emit('grab',{f,d});
@@ -465,7 +552,7 @@ class Duel{
     const perfect=block&&d.parry>0;
     const counter=!block&&f.riposte>0;
     const chainBonus=!block&&!special&&!skill&&!thrown&&f.combo&&kind!==f.priorHit?Math.min(3,f.combo+1):0;
-    const power=(thrown?17*f.damage:skill?tech.damage:move.power*f.damage)*(f.slot?this.cpu.scale:1);
+    const power=(thrown?17*f.damage:skill?tech.damage:action.fatal?40*f.damage:move.power*f.damage)*(f.slot?this.cpu.scale:1);
     let proc='',extra=0,gain=thrown?19:skill?0:move.gain;
     if(!block){
       if(!special)extra=chainBonus+(counter?5:0);
@@ -482,7 +569,7 @@ class Duel{
     if(damage)d.recovery=2;
     action.connected=true;action.clean=!block;f.riposte=0;
     if(!block){
-      d.stun=d.stunMax=thrown?.6:move.stun;d.action=null;d.warning=null;d.guardTime=d.duck=0;
+      d.stun=d.stunMax=thrown?.6:move.stun;d.action=d.warning=d.dash=d.breaker=null;d.guardTime=d.duck=0;
       d.crouch=false;d.riposte=0;d.thrown=thrown;
       d.knock=f.sign*(thrown?770:move.push*10);
       if(d.slot){d.rest=Math.max(d.rest,.15);if(special)d.retreat=0}
@@ -504,6 +591,10 @@ class Duel{
       else if(air&&f.y&&!d.y){
         d.vy=205;d.knock*=.55;
       }
+      if(f.slot&&!thrown&&!tech&&f.combo<3&&d.hp>0){
+        const odds=f.combo===1?[.30,.55,.80]:[0,.21,.45];
+        action.follow=(this.training&&f.combo===1)||this.rand()<odds[this.level]
+      }
       this.charge(d,damage+4);
       if(f.id===1&&kind==='lowkick'&&!skill){
         const stolen=Math.min(d.energy,12);gain+=stolen;this.charge(d,-stolen);proc='Кража заряда'
@@ -515,6 +606,17 @@ class Duel{
       if(f.id===11&&special){this.charge(d,-100);proc='Поглощение'}
       this.charge(f,gain);
       if(tech)this.apply(f,d,tech);
+      if(air&&d.y>0&&d.hp>0){
+        // Two diminishing rebounds, then a spike. Capping the apex keeps
+        // launched targets in the grounded hitboxes and prevents flight loops.
+        ++d.juggles;
+        if(d.juggles<=2){
+          const peak=d.juggles===1?52:42;
+          d.vy=Math.min(d.juggles===1?190:143,Math.sqrt(Math.max(0,2080*(peak-d.y))));
+          d.knock*=.48;
+        }else d.vy=-310;
+        this.emit('juggle',{f,d,count:d.juggles})
+      }
     }else{
       d.knock=-d.sign*(special?305:145);f.knock=-f.sign*115;
       if(crush&&!perfect)proc='Пробой';
@@ -535,7 +637,7 @@ class Duel{
       this.breakChain(f);
     }
     this.hold=thrown?.14:perfect?.091:block?.05:special?.14:kind==='uppercut'?.108:kind==='kick'?.095:.067;
-    this.last={f,d,kind,damage,block,perfect,counter,chainBonus,proc,thrown,air,tech};
+    this.last={f,d,kind,damage,block,perfect,counter,chainBonus,proc,thrown,air,tech,fatal:!!action.fatal};
     this.emit('hit',this.last);
     if(tech&&!block)this.emit('technique',{f,d,tech});
     if(d.hp===0)this.resolve(f.slot);
@@ -543,8 +645,8 @@ class Duel{
   }
   collision(f,tolerance=0){
     const d=this.units[1-f.slot],a=f.action;
-    if(!a||a.connected||a.p+tolerance/a.duration<.423||a.p>=.57)return false;
-    if(a.throw)return this.gap<=84&&f.y===0&&d.y===0&&d.stun<=0;
+    if(!a||a.connected||a.p+tolerance/a.duration<contactStart||a.p>=contactEnd)return false;
+    if(a.throw)return this.gap<=throwReach&&f.y===0&&d.y===0&&d.stun<=0;
     const kind=a.kind;
     if(kind==='punch'&&d.crouch)return false;
     const height=kind==='lowkick'?14:kind==='special'||kind==='uppercut'||a.air?95:61;
@@ -619,6 +721,7 @@ class Duel{
     else this.impact(f,d,f.action.kind);
   }
 }
+globalThis.FrameData=FrameData;
 globalThis.Techniques=Techniques;
 globalThis.Duel=Duel;
 globalThis.CAST=CAST;

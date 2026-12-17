@@ -42,7 +42,7 @@ const stageColor=['#ffbf3b','#8feeff','#ff6705','#35e2bb','#ffec7a'];
 const spray=['#63031a','#a70516','#d50729','#f2262d','#ff4c34'];
 const pale='#fff9ce';
 
-function draw(c,{hero:id,rival:foe,kind='a',arena=0,t:time,x,y,blood=true,reduced=false,lite=false,skin=0}){
+function draw(c,{hero:id,rival:foe,kind='a',arena=0,t:time,x,y,blood=true,reduced=false,lite=false,skin=0,overlay=false}){
  const t=clip(time),q=clip(t/.4),u=clip((t-.4)/.6),a=seq(q,.28,1);
  const mode=types.indexOf(kind),stage=mode===-1,brutal=mode===2;
  const color=stage?stageColor[arena]:colors[id],seed=stage?36+arena:3*id+mode;
@@ -121,9 +121,11 @@ function draw(c,{hero:id,rival:foe,kind='a',arena=0,t:time,x,y,blood=true,reduce
    frame(x,y,()=>{poly(pale,0,-r,2,-2,r*.66,0,2,2,0,r,-2,2,-r*.66,0,-2,-2)},z)
  }
  function hero(px,py,stance,p,sign=1,extra={}){
+   if(overlay)return;
    drawFighter(c,id,px,py,sign,stance,p,wind,100,{skin,reduced,contact:target,stride:(px+48)/10,...extra})
  }
  function rival(px,py,stance,p=0,extra={}){
+   if(overlay)return;
    drawFighter(c,foe,px,py,-1,stance,p,wind,blood?1:100,{skin:id===foe?1-skin:0,reduced,...extra})
  }
  function vignette(){
@@ -137,6 +139,7 @@ function draw(c,{hero:id,rival:foe,kind='a',arena=0,t:time,x,y,blood=true,reduce
        box(i%3?color:pale,x,-12-153*h,2,2)
      }
    });
+   if(overlay)return;
    oval('#090311aa',hx,1,46+hy*.29,5);oval('#09031199',V,1,44,5)
  }
  function heroAction(){
@@ -515,7 +518,7 @@ function draw(c,{hero:id,rival:foe,kind='a',arena=0,t:time,x,y,blood=true,reduce
    const pool=seq(u,.17,.9);oval('#550018',V,2,65*pool,8*pool);oval('#ae031d',V-12,3,43*pool,4*pool)
  }
  // The floor occludes limbs after a tumble and keeps fallen silhouettes grounded.
- c.save();c.beginPath();c.rect(-180,-255,360,262);c.clip();defeat();c.restore();
+ c.save();c.beginPath();c.rect(-180,-255,360,262);c.clip();if(!overlay)defeat();c.restore();
  if(mode===0)ritual(c,id,fx,center,t,reduced);
  if(mode===1)alpha(pulse*fade,bLayer);
  if(stage)alpha(pulse*fade,environment);
